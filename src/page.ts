@@ -58,6 +58,8 @@ export interface ListedDiagram {
   options?: DrawOptions;
   /** Served: the diagram's path inside the folder served, which the page follows it by. */
   path?: string;
+  /** The path as the page lists it, which a link to it names: `page.html#borrow.reladraw`. */
+  link?: string;
 }
 
 /**
@@ -107,6 +109,7 @@ export function drawListPage(
       label: grid && one.cell ? `${axisLabel(grid.rows, one.cell.row)} · ${axisLabel(grid.columns, one.cell.column)}` : one.label ?? parts.title,
       ...(one.group !== undefined ? { group: one.group } : {}),
       ...(one.cell ? { cell: one.cell } : {}),
+      link: one.link ?? one.path ?? one.file,
       // The label as the spec states it, apart from the title it falls back to.
       ...(editing ? { file: one.path ?? one.file, ...(one.label !== undefined ? { stated: one.label } : {}) } : {}),
       title: parts.title,
@@ -350,6 +353,7 @@ const PAGE = `<!doctype html>
   </section>
   <div id="split" role="separator" aria-orientation="vertical" aria-label="Resize the source and the diagram" tabindex="0" title="Drag to resize; double-click to reset" hidden></div>
   <section id="overview" aria-label="Every diagram on this page" hidden></section>
+  <div id="link-note" class="floating" role="status" hidden><span class="text"></span><button type="button" class="close" aria-label="Close" title="Close">×</button></div>
   <div id="picture">
   <div id="canvas">
   <div id="strip" class="floating" hidden><span class="crumbs"></span><span class="hint"></span></div>

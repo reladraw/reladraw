@@ -263,6 +263,15 @@ export const PAGE_STYLE = String.raw`
     background: color-mix(in srgb, var(--ink) 7%, var(--page));
     box-shadow: 0 4px 14px rgba(0, 0, 0, 0.45); }
   .floating[hidden] { display: none; }
+  /* What a link to a part the diagram doesn't have found instead, at the top
+     of the window under the header until it is closed or another link is
+     followed: over the picture, or over the overview of a page of several. */
+  #link-note { position: fixed; z-index: 20; top: 72px; left: 50%; transform: translateX(-50%); max-width: calc(100% - 48px); box-sizing: border-box;
+    display: flex; align-items: center; gap: 10px; padding: 5px 6px 5px 12px; font-size: 13px; border-radius: 7px;
+    border: 1px solid color-mix(in srgb, var(--rule) 55%, transparent); }
+  #link-note[hidden] { display: none; }
+  #link-note .text code { color: var(--ink); }
+  #link-note .close { padding: 0 7px; font-size: 15px; line-height: 1.3; background: transparent; }
   #check { left: 12px; bottom: 12px; padding: 5px 14px; }
   #check:hover { background: color-mix(in srgb, var(--ink) 14%, var(--page)); }
   /* The keys' strip shares the bottom left: it starts after Check. */

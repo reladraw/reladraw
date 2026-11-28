@@ -420,7 +420,8 @@ async function renderMany(
 
   let title: string;
   let defaultOut: string | undefined;
-  let listed: { path: string; label?: string; group?: string; cell?: { row: string; column: string }; line?: number }[];
+  // `link` is the path as the page lists it, which a link to the diagram names.
+  let listed: { path: string; link: string; label?: string; group?: string; cell?: { row: string; column: string }; line?: number }[];
   let spec: string | undefined;
   let pageTheme: string | undefined;
   let grid: PageGrid | undefined;
@@ -447,6 +448,7 @@ async function renderMany(
     grid = read.grid && pageGrid(read.grid);
     listed = read.entries.map((entry) => ({
       path: join(dirname(spec!), entry.path),
+      link: entry.path,
       ...(entry.label !== undefined ? { label: entry.label } : {}),
       ...(entry.group !== undefined ? { group: entry.group } : {}),
       ...(entry.cell !== undefined ? { cell: entry.cell } : {}),
@@ -460,14 +462,14 @@ async function renderMany(
     if (names.length === 0) return fail(`reladraw: there are no .reladraw files in ${first}`);
     title = basename(resolvePath(folder));
     defaultOut = `${folder}.html`;
-    listed = names.map((name) => ({ path: join(folder, name) }));
+    listed = names.map((name) => ({ path: join(folder, name), link: name }));
   } else {
     const notOne = inputs.find((one) => !one.endsWith('.reladraw'));
     if (notOne) return fail(`reladraw: a page lists .reladraw diagrams, and ${notOne} isn't one`);
     const twice = inputs.find((one, i) => inputs.findIndex((other) => resolvePath(other) === resolvePath(one)) !== i);
     if (twice) return fail(`reladraw: ${twice} is given twice — once is enough`);
     title = out && out !== '-' ? basename(out).replace(/\.html?$/i, '') : 'diagrams';
-    listed = inputs.map((path) => ({ path }));
+    listed = inputs.map((path) => ({ path, link: path }));
     if (command === 'render' && out === undefined) {
       return fail(`reladraw: several diagrams make one page, so name it — reladraw render --page ${inputs.join(' ')} -o page.html`);
     }
@@ -488,6 +490,7 @@ async function renderMany(
     diagrams.push({
       source,
       file: basename(one.path),
+      link: one.link,
       ...(one.label !== undefined ? { label: one.label } : {}),
       ...(one.group !== undefined ? { group: one.group } : {}),
       ...(one.cell !== undefined ? { cell: one.cell } : {}),

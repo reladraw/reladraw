@@ -553,7 +553,8 @@ async function listFrom(root: string, url: URL): Promise<ListFrom | { problem: s
 interface Listing {
   title: string;
   theme: string;
-  items: { file: string; label?: string; group?: string; cell?: { row: string; column: string }; line?: number }[];
+  /** `link` is the path as the page lists it, which a link to the diagram names. */
+  items: { file: string; link?: string; label?: string; group?: string; cell?: { row: string; column: string }; line?: number }[];
   /** The spec's groups in order, empty ones included. */
   groups: string[];
   /** A grid's rows and columns; none for a list. */
@@ -582,6 +583,7 @@ async function listingOf(root: string, followed: Map<string, Followed>, from: Li
       if (typeof inside === 'string') {
         items.push({
           file: inside,
+          link: one.path,
           ...(one.label !== undefined ? { label: one.label } : {}),
           ...(one.group !== undefined ? { group: one.group } : {}),
           ...(one.cell !== undefined ? { cell: one.cell } : {}),
@@ -622,7 +624,7 @@ async function listingOf(root: string, followed: Map<string, Followed>, from: Li
   }
   const implied =
     files.length > 0 ? impliedPageSpec(title, files) : `page  title: ${JSON.stringify(title)}  kind: list\n`;
-  return { title, theme: DEFAULT_THEME, items: files.map((file) => ({ file })), groups: [], missing: [], error: null, implied };
+  return { title, theme: DEFAULT_THEME, items: files.map((file) => ({ file, link: 'folder' in from ? basename(file) : file })), groups: [], missing: [], error: null, implied };
 }
 
 /** The page of several diagrams, drawn as it stands, which then follows them through `followList`. */
@@ -635,6 +637,7 @@ async function listPage(root: string, followed: Map<string, Followed>, from: Lis
       source: entry.text ?? '',
       file: basename(item.file),
       path: item.file,
+      ...(item.link !== undefined ? { link: item.link } : {}),
       ...(item.label !== undefined ? { label: item.label } : {}),
       ...(item.group !== undefined ? { group: item.group } : {}),
       ...(item.cell !== undefined ? { cell: item.cell } : {}),

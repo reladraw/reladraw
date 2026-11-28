@@ -136,6 +136,24 @@ function panZoom(view, stage, label, buttons) {
     zoomAt(factor, room.w / 2, room.h / 2);
   }
 
+  // Brings one part of the drawing to the middle of the view, given where it
+  // is now in pixels from the view's top-left corner. A diagram that opens at
+  // its own size is left as it opened, since that part is in view already;
+  // a larger one is zoomed in until the part is about half the view, but
+  // never past the drawing's own size, so what is around it still shows.
+  function focus(part) {
+    if (!svg) return;
+    var room = size();
+    var opens = Math.min(1, fitScale());
+    if (opens >= 1) return open();
+    var x = (part.x - at.x) / at.s, y = (part.y - at.y) / at.s;
+    var w = Math.max(1, part.w / at.s), h = Math.max(1, part.h / at.s);
+    var s = Math.max(opens, Math.min(1, room.w * 0.5 / w, room.h * 0.5 / h));
+    fitted = false;
+    at = { s: s, x: room.w / 2 - (x + w / 2) * s, y: room.h / 2 - (y + h / 2) * s };
+    apply();
+  }
+
   function pan(dx, dy) {
     at.x += dx;
     at.y += dy;
@@ -270,7 +288,7 @@ function panZoom(view, stage, label, buttons) {
     event.preventDefault();
   });
 
-  return { show: show, open: open, fit: fit, pan: pan, grab: grab, held: function () { return held; } };
+  return { show: show, open: open, fit: fit, focus: focus, pan: pan, grab: grab, held: function () { return held; } };
 }
   var zoom = panZoom(view, stage, scaleLabel, {
     out: document.getElementById('out'),
@@ -3183,7 +3201,7 @@ function panZoom(view, stage, label, buttons) {
       var label = entry.label || title;
       if (LIST.grid && entry.cell) label = axisLabel(LIST.grid.rows, entry.cell.row) + ' \u00b7 ' + axisLabel(LIST.grid.columns, entry.cell.column);
       return {
-        file: entry.file, line: entry.line, label: label, stated: entry.label, group: entry.group, cell: entry.cell, title: title,
+        file: entry.file, link: entry.path, line: entry.line, label: label, stated: entry.label, group: entry.group, cell: entry.cell, title: title,
         drawn: made ? made.drawn : '', data: made ? made.data : null, error: drawn ? drawn.error : null, missing: missing,
       };
     });
@@ -3391,7 +3409,7 @@ function panZoom(view, stage, label, buttons) {
         drawnItems[item.file] = { text: item.data.source, made: { data: item.data, title: item.title, drawn: item.drawn }, error: null };
       }
     });
-    specEntries = LIST.items.map(function (item) { return { file: item.file, path: item.file, label: item.stated, group: item.group, cell: item.cell, line: 0 }; });
+    specEntries = LIST.items.map(function (item) { return { file: item.file, path: item.link || item.file, label: item.stated, group: item.group, cell: item.cell, line: 0 }; });
     if (onOverview()) showFile(specKey());
     liveLine();
     followList();
@@ -3703,6 +3721,101 @@ function panZoom(view, stage, label, buttons) {
   closeOnBackdrop(keysBox);
   document.getElementById('keys-open').onclick = function () { keysBox.showModal(); };
 
+  /* ---- a link to one part ---- */
+
+  // A link names a box or a line the way the source does, after a #:
+  // page.html#server.docker opens zoomed to it, with it selected. On a page
+  // of several diagrams it names the diagram first, by its path as the page
+  // lists it, then a colon: page.html#borrow.reladraw:server.docker, or the
+  // path alone to open that diagram. A name can't hold a colon, so the last
+  // one is where the name starts. A name that isn't there is said, at the
+  // top of the picture, with the nearest one there is.
+  var linkNote = document.getElementById('link-note');
+  linkNote.querySelector('.close').onclick = function () { linkNote.hidden = true; };
+
+  function editDistance(a, b) {
+    var row = [];
+    for (var j = 0; j <= b.length; j++) row.push(j);
+    for (var i = 1; i <= a.length; i++) {
+      var last = row[0];
+      row[0] = i;
+      for (var k = 1; k <= b.length; k++) {
+        var was = row[k];
+        row[k] = Math.min(row[k] + 1, row[k - 1] + 1, last + (a[i - 1] === b[k - 1] ? 0 : 1));
+        last = was;
+      }
+    }
+    return row[b.length];
+  }
+  function nearestTo(word, names) {
+    var best = null;
+    var within = Math.max(2, Math.floor(word.length / 3)) + 1;
+    names.forEach(function (name) {
+      var apart = editDistance(word, name);
+      if (apart < within) { best = name; within = apart; }
+    });
+    return best;
+  }
+  function sayMissing(what, word, names, where) {
+    var text = linkNote.querySelector('.text');
+    text.textContent = '';
+    var near = nearestTo(word, names);
+    text.append('No ' + what, element('code', '', word), ' ' + where + '.');
+    if (near) text.append(' The nearest is ', element('code', '', near), '.');
+    // Over the middle of what shows: the picture, clear of the side panel, or the overview.
+    var under = document.getElementById(onOverview() ? 'overview' : 'view').getBoundingClientRect();
+    linkNote.style.left = under.width ? (under.left + under.width / 2) + 'px' : '';
+    linkNote.style.maxWidth = under.width ? (under.width - 48) + 'px' : '';
+    linkNote.hidden = false;
+  }
+
+  function followLink() {
+    var asked = location.hash.slice(1);
+    try { asked = decodeURIComponent(asked); } catch (e) {}
+    linkNote.hidden = true;
+    if (!asked) return;
+    var name = asked;
+    if (LIST) {
+      var paths = LIST.items.map(function (item) { return item.link || item.file || ''; });
+      var path = asked;
+      var cut = asked.lastIndexOf(':');
+      if (paths.indexOf(asked) >= 0) name = '';
+      else if (cut >= 0) { path = asked.slice(0, cut); name = asked.slice(cut + 1); }
+      else name = '';
+      var index = paths.indexOf(path);
+      if (index < 0) {
+        if (!onOverview()) showOverview();
+        sayMissing('diagram ', path, paths, 'on this page');
+        return;
+      }
+      if (openIndex !== index) openDiagram(index);
+      if (openIndex !== index) return;
+      if (!name) { select(null); return; }
+    }
+    var target = null;
+    if (graph.nodes[name] && !graph.nodes[name].badge) target = { kind: 'node', key: name };
+    else graph.edges.forEach(function (edge, i) { if (!target && edge.name === name) target = { kind: 'edge', key: i }; });
+    if (!target) {
+      select(null);
+      if (!LIST) zoom.open();
+      var names = Object.keys(graph.nodes).filter(function (one) { return !graph.nodes[one].badge; })
+        .concat(graph.edges.map(function (edge) { return edge.name; }).filter(Boolean));
+      sayMissing('', name, names, 'in this diagram');
+      return;
+    }
+    select(target);
+    var room = view.getBoundingClientRect();
+    var box = null;
+    each(target.kind === 'node' ? nodeGroups(target.key) : edgeGroups(target.key), function (group) {
+      var r = group.getBoundingClientRect();
+      if (!r.width && !r.height) return;
+      box = box
+        ? { left: Math.min(box.left, r.left), top: Math.min(box.top, r.top), right: Math.max(box.right, r.right), bottom: Math.max(box.bottom, r.bottom) }
+        : { left: r.left, top: r.top, right: r.right, bottom: r.bottom };
+    });
+    if (box) zoom.focus({ x: box.left - room.left, y: box.top - room.top, w: box.right - box.left, h: box.bottom - box.top });
+  }
+
   /* ---- the start ---- */
 
   if (EDIT) {
@@ -3751,5 +3864,11 @@ function panZoom(view, stage, label, buttons) {
 
   layoutSide();
   zoom.show();
+  // Only a page of a particular diagram is linked into: not the playground,
+  // whose address doesn't say which diagram it holds.
+  if (!EDIT || EDIT.kind === 'file' || EDIT.kind === 'list') {
+    followLink();
+    window.addEventListener('hashchange', followLink);
+  }
 })();
 `;
