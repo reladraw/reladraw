@@ -332,7 +332,7 @@ export function dataOf({ name, source, findings, themes, flipped, guidesShown, g
     flipped: flipped && packAll(flipped),
     guidesShown,
     guideCount,
-    findings: findings.map((finding) => ({ kind: finding.kind, message: finding.message, line: finding.line })),
+    findings: findings.map((finding) => ({ kind: finding.kind, message: finding.message, line: finding.line, names: finding.names })),
     graph,
   };
 }

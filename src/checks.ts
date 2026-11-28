@@ -43,12 +43,33 @@ export function isCheckKind(word: string): word is CheckKind {
   return Object.hasOwn(CHECK_DEFAULTS, word);
 }
 
-/** One finding: the statement at fault, the kind, and what happened. */
+/**
+ * What a finding is about, for a page to light: boxes by name, lines by their
+ * place in the layout's list, and texts by the box they are drawn in, since a
+ * text lights by itself rather than as the box or line it belongs to.
+ */
+export interface Named {
+  nodes: string[];
+  edges: number[];
+  texts: Box[];
+}
+
+/** The things a finding names, as `Named`, each once. */
+function naming(layout: Layout, { nodes = [], edges = [], texts = [] }: { nodes?: LayoutNode[]; edges?: LayoutEdge[]; texts?: Box[] }): Named {
+  return {
+    nodes: [...new Set(nodes.map((node) => node.name))],
+    edges: [...new Set(edges.map((edge) => layout.edges.indexOf(edge)))].filter((index) => index >= 0),
+    texts: texts.map(({ x, y, width, height }) => ({ x, y, width, height })),
+  };
+}
+
+/** One finding: the statement at fault, the kind, what happened, and what it names. */
 export class Finding {
   constructor(
     readonly kind: CheckKind,
     readonly message: string,
     readonly line: number,
+    readonly names: Named = { nodes: [], edges: [], texts: [] },
   ) {}
 
   /** `diagram.reladraw:12: warning(node-overlap): …` — the form compilers and editors already read. */
@@ -116,7 +137,7 @@ export function findings(layout: Layout, checks: Checks): Finding[] {
     if (checks['edge-node-overlap']) found.push(...edgeNodeOverlaps(layout, plan.routes));
     if (checks['edge-overlap']) found.push(...edgeOverlaps(layout, plan.routes));
     if (checks['edge-no-length']) found.push(...edgesWithNoLength(layout, plan.routes));
-    if (checks['crowded-edge-ends']) found.push(...crowdedEnds(plan.sides));
+    if (checks['crowded-edge-ends']) found.push(...crowdedEnds(layout, plan.sides));
     if (checks['edge-crossings']) found.push(...edgeCrossings(layout, plan.routes));
     if (checks['text-overlap']) found.push(...textOverlaps(layout, plan.routes));
   }
@@ -151,7 +172,7 @@ function edgeNodeOverlaps(layout: Layout, routes: Map<LayoutEdge, Route>): Findi
       const hint = own && edge.look.path !== 'straight'
         ? `; say which way round, such as \`via: ${node.name} top\` or \`via: ${node.name} bottom\``
         : '';
-      found.push(new Finding('edge-node-overlap', words + hint, edge.line));
+      found.push(new Finding('edge-node-overlap', words + hint, edge.line, naming(layout, { edges: [edge], nodes: [node] })));
     }
   }
   return dropInner(found, layout);
@@ -376,6 +397,7 @@ function edgesWithNoLength(layout: Layout, routes: Map<LayoutEdge, Route>): Find
         'edge-no-length',
         `line ${describeEdge(edge)} has no length; ${edge.from.name} and ${edge.to.name} touch`,
         edge.line,
+        naming(layout, { edges: [edge], nodes: [edge.from, edge.to] }),
       ),
     );
   }
@@ -387,7 +409,7 @@ function edgesWithNoLength(layout: Layout, routes: Map<LayoutEdge, Route>): Find
  * width apart, their marks run together. Reported against the last line
  * written to land there, with the room they need beside the room there is.
  */
-function crowdedEnds(sides: SideEnds[]): Finding[] {
+function crowdedEnds(layout: Layout, sides: SideEnds[]): Finding[] {
   const found: Finding[] = [];
   for (const { node, side, ends } of sides) {
     if (node.guide) continue;
@@ -421,6 +443,7 @@ function crowdedEnds(sides: SideEnds[]): Finding[] {
         `${drawn.length} line ends share node ${node.name}'s ${side} side, which is ${units(length)} long; ` +
           `spaced so their ${anyMark ? 'marks' : 'lines'} don't run together they need ${units(needs)}`,
         Math.max(...drawn.map((end) => end.edge.line)),
+        naming(layout, { nodes: [node], edges: drawn.map((end) => end.edge) }),
       ),
     );
   }
@@ -457,7 +480,7 @@ function edgeCrossings(layout: Layout, routes: Map<LayoutEdge, Route>): Finding[
       const count = crossingPoints(later.trace, earlier.trace, 3 + thickness * 2 + arrowLength(thickness)).length;
       if (count === 0) continue;
       const times = count === 1 ? '' : count === 2 ? ' twice' : ` ${count} times`;
-      found.push(new Finding('edge-crossings', `line ${describeEdge(later.edge)} crosses line ${describeEdge(earlier.edge)}${times}`, later.edge.line));
+      found.push(new Finding('edge-crossings', `line ${describeEdge(later.edge)} crosses line ${describeEdge(earlier.edge)}${times}`, later.edge.line, naming(layout, { edges: [later.edge, earlier.edge] })));
     }
   });
   return found;
@@ -528,6 +551,7 @@ function edgeOverlaps(layout: Layout, routes: Map<LayoutEdge, Route>): Finding[]
       `line ${describeEdge(later)} runs on line ${describeEdge(earlier)} for ${units(length)}, on ${run}; ` +
         `say where one of them goes, or put both in a collapsed bundle if they share the way on purpose`,
       later.line,
+      naming(layout, { edges: [later, earlier] }),
     );
   });
 }
@@ -590,6 +614,7 @@ function textOverflows(layout: Layout): Finding[] {
           'text-overflow',
           `the text of node ${node.name} runs past the outline of its ${outline}` + (more.length > 0 ? `; it needs ${more.join(' and ')}` : ''),
           node.line,
+          naming(layout, { nodes: [node] }),
         ),
       );
       continue;
@@ -620,6 +645,7 @@ function textOverflows(layout: Layout): Finding[] {
         'text-overflow',
         `the text of node ${node.name} runs past ${named} of its box; it needs ${needs.join(' and ')}`,
         node.line,
+        naming(layout, { nodes: [node] }),
       ),
     );
   }
@@ -654,6 +680,7 @@ function textOverlaps(layout: Layout, routes: Map<LayoutEdge, Route>): Finding[]
             `text "${placed.text.text}" is placed ${placed.text.place.beside} edge, and its line still runs through it — ` +
               'the part it landed on has no room beside it; try the other side, or place it along the line with at:',
             edge.line,
+            naming(layout, { texts: [box], edges: [edge] }),
           ),
         );
       }
@@ -679,6 +706,7 @@ function textOverlaps(layout: Layout, routes: Map<LayoutEdge, Route>): Finding[]
               ? 'a text breaks only its own line; place it clear of the other with at: or a side such as above edge'
               : 'place it clear of the line, such as (below) or (above-left)'),
           item.line,
+          naming(layout, { texts: [item.box], edges: [edge] }),
         ),
       );
     }
@@ -721,6 +749,7 @@ function textOverlaps(layout: Layout, routes: Map<LayoutEdge, Route>): Finding[]
             'text-overlap',
             `text "${later.words}" covers ${coveredPart(earlier.box, later.box)}text "${earlier.words}"; ${size(width, height)}`,
             later.line,
+            naming(layout, { texts: [later.box, earlier.box] }),
           ),
         );
         continue;
@@ -736,6 +765,7 @@ function textOverlaps(layout: Layout, routes: Map<LayoutEdge, Route>): Finding[]
             'text-overlap',
             `node ${node.node!.name} covers ${coveredPart(text.box, node.box)}${owner.name}'s title "${text.words}"; ${size(width, height)}`,
             node.line,
+            naming(layout, { nodes: [node.node!], texts: [text.box] }),
           ),
         );
         continue;
@@ -751,6 +781,7 @@ function textOverlaps(layout: Layout, routes: Map<LayoutEdge, Route>): Finding[]
               `text "${text.words}" runs out of node ${node.node!.name} past its ${out.sides}, by ${out.by} — ` +
                 `give ${node.node!.name} more padding:, or move the text`,
               text.line,
+              naming(layout, { texts: [text.box], nodes: [node.node!] }),
             ),
           );
         }
@@ -761,6 +792,7 @@ function textOverlaps(layout: Layout, routes: Map<LayoutEdge, Route>): Finding[]
           'text-overlap',
           `text "${text.words}" covers ${coveredPart(node.box, text.box)}node ${node.node!.name}; ${size(width, height)}`,
           text.line,
+          naming(layout, { texts: [text.box], nodes: [node.node!] }),
         ),
       );
     }
@@ -873,6 +905,7 @@ function nodeOverlaps(layout: Layout): Finding[] {
           `node ${later.name} covers ${coveredPart(earlier, later)}node ${earlier.name}; ${size(width, height)}` +
             keepClear(earlier, later, width, height),
           later.line,
+          naming(layout, { nodes: [later, earlier] }),
         ),
     );
 }
@@ -936,6 +969,7 @@ function nodeOverflows(layout: Layout): Finding[] {
         `node ${node.name} has no room in the ${framedSides(node).join('-')} of ${parent.name}: ${short.join(', and ')} — ` +
           `give ${parent.name} more room, or place ${node.name} against ${parent.name}'s text or its other children`,
         node.line,
+        naming(layout, { nodes: [node, parent] }),
       ),
     );
   }

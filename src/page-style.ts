@@ -58,6 +58,8 @@ export const PAGE_STYLE = String.raw`
   #stage svg { display: block; }
   #view g[data-name].hover { filter: drop-shadow(0 0 3px var(--accent)); }
   #view g[data-name].lit { filter: drop-shadow(0 0 2px var(--accent)) drop-shadow(0 0 6px var(--accent)); animation: lit 0.6s ease-in-out 3 alternate; }
+  /* A text a finding names lights by itself: a frame round it, glowing as a lit box does. */
+  #view rect.lit-text { fill: none; stroke: var(--accent); stroke-width: 1.5; pointer-events: none; filter: drop-shadow(0 0 2px var(--accent)) drop-shadow(0 0 6px var(--accent)); animation: lit 0.6s ease-in-out 3 alternate; }
   @keyframes lit { from { opacity: 1; } to { opacity: 0.45; } }
   #tip {
     position: absolute; pointer-events: none; display: none; z-index: 2;

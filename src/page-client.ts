@@ -603,19 +603,47 @@ function panZoom(view, stage, label, buttons) {
   var lit = [];
   var chosen = null;
   function unlight() {
-    lit.forEach(function (group) { group.classList.remove('lit'); });
+    lit.forEach(function (group) {
+      if (group.classList.contains('lit-text')) group.remove();
+      else group.classList.remove('lit');
+    });
     lit = [];
     if (chosen) chosen.classList.remove('chosen');
     chosen = null;
   }
 
-  // A finding names the line of the statement at fault; what that statement
-  // drew lights up, and the view moves to it if it is out of sight.
+  // What a finding names lights up: its boxes and lines, and each text it
+  // names by itself, as a frame drawn round where the text is. A finding
+  // naming nothing lights what the statement on its line drew. The view
+  // moves to what is lit if it is out of sight.
   function light(finding, button) {
     unlight();
     chosen = button;
     button.classList.add('chosen');
-    lit = Array.from(svg.querySelectorAll('g[data-line="' + finding.line + '"]'));
+    var names = finding.names;
+    if (names && (names.nodes.length || names.edges.length || names.texts.length)) {
+      names.nodes.forEach(function (name) {
+        var group = svg.querySelector('g[data-node="' + CSS.escape(name) + '"]');
+        if (group) lit.push(group);
+      });
+      names.edges.forEach(function (index) {
+        var group = svg.querySelector('g[data-edge="' + index + '"]');
+        if (group) lit.push(group);
+      });
+      names.texts.forEach(function (box) {
+        var frame = document.createElementNS('http://www.w3.org/2000/svg', 'rect');
+        frame.setAttribute('class', 'lit-text');
+        frame.setAttribute('x', box.x - 2);
+        frame.setAttribute('y', box.y - 2);
+        frame.setAttribute('width', box.width + 4);
+        frame.setAttribute('height', box.height + 4);
+        frame.setAttribute('rx', 3);
+        svg.appendChild(frame);
+        lit.push(frame);
+      });
+    } else {
+      lit = Array.from(svg.querySelectorAll('g[data-line="' + finding.line + '"]'));
+    }
     lit.forEach(function (group) {
       group.classList.remove('lit');
       void group.getBoundingClientRect();
