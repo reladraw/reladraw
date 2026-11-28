@@ -26898,6 +26898,7 @@ function panZoom(view, stage, label, buttons) {
     // Over the middle of what shows: the picture, clear of the side panel, or the overview.
     var under = document.getElementById(onOverview() ? 'overview' : 'view').getBoundingClientRect();
     linkNote.style.left = under.width ? (under.left + under.width / 2) + 'px' : '';
+    linkNote.style.top = under.width ? (under.top + 12) + 'px' : '';
     linkNote.style.maxWidth = under.width ? (under.width - 48) + 'px' : '';
     linkNote.hidden = false;
   }
@@ -32075,6 +32076,7 @@ function panZoom(view, stage, label, buttons) {
     // Over the middle of what shows: the picture, clear of the side panel, or the overview.
     var under = document.getElementById(onOverview() ? 'overview' : 'view').getBoundingClientRect();
     linkNote.style.left = under.width ? (under.left + under.width / 2) + 'px' : '';
+    linkNote.style.top = under.width ? (under.top + 12) + 'px' : '';
     linkNote.style.maxWidth = under.width ? (under.width - 48) + 'px' : '';
     linkNote.hidden = false;
   }
