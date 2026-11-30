@@ -22,7 +22,7 @@ That matters here specifically. You can't see the SVG you produced. With auto-la
 
 ## Check it is installed, and the same version as this skill
 
-This skill teaches reladraw 0.34.0. Once per session, before the first render, run:
+This skill teaches reladraw 0.35.0. Once per session, before the first render, run:
 
 ```
 reladraw --version
@@ -268,7 +268,7 @@ node aside "The worker shares the database / but takes no HTTP traffic." (wrap: 
 
 # Part 2 — the syntax reference
 
-# Syntax reference — 0.34.0
+# Syntax reference — 0.35.0
 
 What the language accepts. The changelog at the end lists what changed in each published version; 0.17.0's changes are large, and its entry has a table of every old spelling and what to write instead.
 
@@ -1863,7 +1863,7 @@ Designed and absent from the code.
 
 Pre-1.0, so the minor number is where a breaking change goes. Every removal is refused by name with the replacement quoted, rather than dropped in silence: an older file stops with an error saying what to write instead.
 
-**Unreleased**
+**0.35.0**
 
 - **A link to one box or line**: `arch.html#server.docker` opens the `--page` page, or a page `reladraw serve` shows, zoomed to that box with it selected, and a line's own name works the same way. On a page of several diagrams the diagram's path comes first, `library.html#borrow.reladraw:desk`, or alone to open that diagram. A name or path that isn't there is said in a note at the top, with the nearest one there is.
 - **Clicking a finding lights everything it names**, not just what its statement drew: "node over covers node ware" lights both boxes, a line crossing a box lights the line and the box, and a crowded side lights the box and every line ending there. A text the finding names lights by itself, framed where it is drawn, rather than as the box or line it belongs to.
