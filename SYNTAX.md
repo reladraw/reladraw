@@ -1593,6 +1593,10 @@ Designed and absent from the code.
 
 Pre-1.0, so the minor number is where a breaking change goes. Every removal is refused by name with the replacement quoted, rather than dropped in silence: an older file stops with an error saying what to write instead.
 
+**Unreleased**
+
+- On the `--page` page and in the playground, a grabbed diagram (`g`) is marked by a thin blue frame and a quiet hint instead of a thick accent border and a solid label.
+
 **0.36.0**
 
 - **A link may not be `javascript:`, `vbscript:` or `data:`**, on a box, a line, a `url` declaration or in a description; each is refused, naming the scheme, since clicking one runs what it carries. Every other address is accepted, so a description can now link to an app, such as `vscode://` or `obsidian://`, where it used to take only `https:`, `http:`, `mailto:` and paths. (#30)
