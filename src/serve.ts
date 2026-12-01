@@ -354,7 +354,16 @@ async function handle(root: string, followed: Map<string, Followed>, req: Incomi
     return;
   }
   const url = new URL(req.url ?? '/', `http://${host}`);
-  const path = decodeURIComponent(url.pathname);
+  let path: string;
+  try {
+    path = decodeURIComponent(url.pathname);
+  } catch {
+    // A `%` without two hex digits after it, or escapes that don't spell text:
+    // the request is wrong, not the server.
+    res.writeHead(400, { 'content-type': 'text/plain; charset=utf-8' });
+    res.end("reladraw couldn't read this address: each % must be followed by two hex digits, and together they must spell text\n");
+    return;
+  }
 
   if (path === '/.reladraw') {
     res.writeHead(200, { 'content-type': 'application/json' });

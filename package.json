@@ -37,6 +37,7 @@
     "build": "tsc && tsc -p tsconfig.element.json",
     "prepublishOnly": "npm run build",
     "dev": "tsc --watch",
+    "test": "npm run build && node --test test/*.test.js",
     "example": "npm run build && node dist/cli.js render examples/arch.reladraw -o examples/out/arch.svg"
   },
   "engines": {

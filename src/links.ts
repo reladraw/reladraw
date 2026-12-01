@@ -23,6 +23,26 @@ export interface Link {
 /** One item in a `url:` list or a `url` declaration: an address with its bracket, or a declared link's name. */
 export type LinkEntry = Link | { ref: string };
 
+/** The schemes a link may not use: each runs what the link carries when it is clicked. */
+export const REFUSED_SCHEMES = ['javascript', 'vbscript', 'data'];
+
+/**
+ * The scheme that makes an address unsafe to follow, or undefined when it is
+ * safe. Read as a browser reads it: spaces and control characters around the
+ * address and tabs and line breaks inside it are dropped, and case is ignored,
+ * so `" Java\tScript:…"` is caught too.
+ */
+export function refusedScheme(href: string): string | undefined {
+  const read = href.replace(/^[\u0000- ]+|[\u0000- ]+$/g, '').replace(/[\t\n\r]/g, '');
+  const scheme = /^([a-z][a-z0-9+.-]*):/i.exec(read)?.[1]?.toLowerCase();
+  return scheme !== undefined && REFUSED_SCHEMES.includes(scheme) ? scheme : undefined;
+}
+
+/** Why a link is refused, after whatever names it. */
+export function refusedLinkReason(href: string, scheme: string): string {
+  return `"${href}" is a ${scheme}: link, which runs what it carries when clicked — a link may be any address but javascript:, vbscript: or data:`;
+}
+
 /** Every link a thing carries, in the order the source writes them. */
 export function linksOf(attrs: Attrs): Link[] | undefined {
   const listed = attrs[LINKS_KEY];

@@ -76,7 +76,7 @@ import { CHECK_DEFAULTS, CHECK_KINDS, setCheck } from './checks.js';
 import { SourceError } from './errors.js';
 import { STATEMENT_KEYWORDS } from './grammar.js';
 import { isAttrKey, nameMark, OpenString, tokenizeLine, type Token } from './lexer.js';
-import { LINKS_KEY, type Link, type LinkEntry, type LinkIcon } from './links.js';
+import { LINKS_KEY, refusedLinkReason, refusedScheme, type Link, type LinkEntry, type LinkIcon } from './links.js';
 import { SHAPE_SETTINGS } from './outline.js';
 import { checkOpacity } from './place.js';
 
@@ -3215,6 +3215,8 @@ function readLinks(tokens: Token[], start: number, subject: string, line: number
       links.push({ ref: token.text });
       continue;
     }
+    const refused = refusedScheme(token.text);
+    if (refused !== undefined) throw new SourceError(`${subject}: ${refusedLinkReason(token.text, refused)}`, line);
     const link: Link = { href: token.text };
     if (follows(tokens, i, '(')) {
       const read = readLinkBracket(tokens, i, link.href, subject, line);

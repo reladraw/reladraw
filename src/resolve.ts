@@ -40,7 +40,7 @@ import {
 import { SourceError } from './errors.js';
 import { matchColumns, writeOutTables } from './table.js';
 import { type Body, bodyFor, type Icon, iconNamed, pastedIcon } from './icons.js';
-import { LINKS_KEY, linksOf, type Link, type LinkEntry } from './links.js';
+import { LINKS_KEY, linksOf, refusedLinkReason, refusedScheme, type Link, type LinkEntry } from './links.js';
 import { unsafeLinks } from './markdown.js';
 import { monospaceMeasurer, type Measurer } from './measure.js';
 import { isBoxy, middleOf, sizeFor, SUBPROCESS_INSET } from './outline.js';
@@ -749,7 +749,7 @@ function nameDescriptions(statements: Stmt[]): { statements: Stmt[]; attached: D
   const checkLinks = (text: string, line: number): void => {
     const bad = unsafeLinks(text)[0];
     if (bad !== undefined) {
-      throw new SourceError(`a description links to "${bad}" — a link goes to a web or mail address (https:, http:, mailto:) or a path`, line);
+      throw new SourceError(`a description's link: ${refusedLinkReason(bad, refusedScheme(bad)!)}`, line);
     }
   };
   for (const stmt of statements) {

@@ -1495,7 +1495,7 @@ node api "Orders API"
 - **`icon:`** is its badge. Quoted, it is letters in a small circle, `icon: "GH"`, whose colors go in a bracket after it, `(fill: #24292f, text: white)`; left out, they are the theme's. Unquoted, it is a picture: a built-in icon, or one declared with `icon <name>` ([Your own icons](#your-own-icons)), which keeps its own colors. With no `icon:`, the badge is the first letter of the name.
 - **In an SVG**, a click follows the first link, and the browser's tooltip lists them all. **On a page** made with `--page`, a click selects the thing and the panel beside the drawing lists its links; a link is followed from there ([A page for looking at a diagram](#a-page-for-looking-at-a-diagram)).
 
-The same address twice in one `url:` is refused.
+The same address twice in one `url:` is refused, and so is a `javascript:`, `vbscript:` or `data:` address, since clicking it would run what it carries. Any other address is accepted, an app's own included, such as `vscode://file/…`.
 
 A link can be declared once, with its name and badge, and used by name. A quoted value after `url:` is an address and an unquoted one is a declared link, and the two mix in one list in the order written:
 
@@ -1555,7 +1555,7 @@ node r2 "Replica 2"  description: replica  below r1
 
 `description:` takes the text quoted, or a description's name unquoted, as `icon:` takes letters quoted and a picture's name bare. `description for` names boxes and named lines, separated by commas or `and`; a name that is neither is refused. A long text goes between `"""` marks, where line breaks are kept and the indentation every line shares is taken off.
 
-The text is Markdown, in part: paragraphs, lists (`-`, `*` or `1.`), `**bold**`, `*italic*` or `_italic_`, `` `code` `` and links, `[text](https://…)`. Anything else shows as written. A link goes to an `https:`, `http:` or `mailto:` address or a path; any other is refused.
+The text is Markdown, in part: paragraphs, lists (`-`, `*` or `1.`), `**bold**`, `*italic*` or `_italic_`, `` `code` `` and links, `[text](https://…)`. Anything else shows as written. A link may go to any address but a `javascript:`, `vbscript:` or `data:` one, which is refused, as it is in a `url:`.
 
 **In an SVG**, the description is the thing's hover text, with the marks taken out and each link's address after its text. Writing one never moves anything in the drawing.
 
@@ -1862,6 +1862,11 @@ Designed and absent from the code.
 ## Changelog
 
 Pre-1.0, so the minor number is where a breaking change goes. Every removal is refused by name with the replacement quoted, rather than dropped in silence: an older file stops with an error saying what to write instead.
+
+**Unreleased**
+
+- **A link may not be `javascript:`, `vbscript:` or `data:`**, on a box, a line, a `url` declaration or in a description; each is refused, naming the scheme, since clicking one runs what it carries. Every other address is accepted, so a description can now link to an app, such as `vscode://` or `obsidian://`, where it used to take only `https:`, `http:`, `mailto:` and paths. (#30)
+- `reladraw serve` answers an address it can't decode, such as `/50%off`, with 400 Bad Request and a message saying so, instead of 500. (#30)
 
 **0.35.0**
 

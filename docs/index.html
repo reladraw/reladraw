@@ -14202,6 +14202,23 @@ function highlight(source) {
  * to say than one bare address.
  */
 const LINKS_KEY = 'url.links';
+/** The schemes a link may not use: each runs what the link carries when it is clicked. */
+const REFUSED_SCHEMES = ['javascript', 'vbscript', 'data'];
+/**
+ * The scheme that makes an address unsafe to follow, or undefined when it is
+ * safe. Read as a browser reads it: spaces and control characters around the
+ * address and tabs and line breaks inside it are dropped, and case is ignored,
+ * so `" Java\tScript:…"` is caught too.
+ */
+function refusedScheme(href) {
+    const read = href.replace(/^[\u0000- ]+|[\u0000- ]+$/g, '').replace(/[\t\n\r]/g, '');
+    const scheme = /^([a-z][a-z0-9+.-]*):/i.exec(read)?.[1]?.toLowerCase();
+    return scheme !== undefined && REFUSED_SCHEMES.includes(scheme) ? scheme : undefined;
+}
+/** Why a link is refused, after whatever names it. */
+function refusedLinkReason(href, scheme) {
+    return `"${href}" is a ${scheme}: link, which runs what it carries when clicked — a link may be any address but javascript:, vbscript: or data:`;
+}
 /** Every link a thing carries, in the order the source writes them. */
 function linksOf(attrs) {
     const listed = attrs[LINKS_KEY];
@@ -17396,6 +17413,9 @@ function readLinks(tokens, start, subject, line) {
             links.push({ ref: token.text });
             continue;
         }
+        const refused = refusedScheme(token.text);
+        if (refused !== undefined)
+            throw new SourceError(`${subject}: ${refusedLinkReason(token.text, refused)}`, line);
         const link = { href: token.text };
         if (follows(tokens, i, '(')) {
             const read = readLinkBracket(tokens, i, link.href, subject, line);
@@ -18202,6 +18222,7 @@ function monospaceMeasurer(fontFamily = DEFAULT_STACK, advanceRatio = DEFAULT_AD
  * Two readings of one text: HTML for the page's panel, and plain text for an
  * SVG's hover text, which can't show formatting.
  */
+
 const BULLET = /^\s*[-*]\s+(.*)$/;
 const NUMBERED = /^\s*\d+[.)]\s+(.*)$/;
 function blocksOf(text) {
@@ -18238,11 +18259,9 @@ function blocksOf(text) {
     return blocks;
 }
 const LINK = /\[([^\]]+)\]\(([^)\s]+)\)/g;
-/** The addresses a description may link to: the web, mail, or a path with no scheme. */
-const SAFE_ADDRESS = /^(https?:|mailto:|[^:]*$)/i;
-/** Every link address in a description that the page would refuse to follow. */
+/** Every link address in a description that the page would refuse to follow, as the same rule refuses a `url:`. */
 function unsafeLinks(text) {
-    return [...text.matchAll(LINK)].map((match) => match[2]).filter((href) => !SAFE_ADDRESS.test(href));
+    return [...text.matchAll(LINK)].map((match) => match[2]).filter((href) => refusedScheme(href) !== undefined);
 }
 function escapeHtml(text) {
     return text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
@@ -18256,7 +18275,7 @@ function inlineHtml(text) {
     });
     const links = [];
     out = out.replace(LINK, (_, label, href) => {
-        const safe = SAFE_ADDRESS.test(href) ? href : '#';
+        const safe = refusedScheme(href) === undefined ? href : '#';
         links.push(`<a href="${escapeHtml(safe)}" target="_blank" rel="noopener">${marks(escapeHtml(label))}</a>`);
         return `\u0001${links.length - 1}\u0001`;
     });
@@ -20655,7 +20674,7 @@ function nameDescriptions(statements) {
     const checkLinks = (text, line) => {
         const bad = unsafeLinks(text)[0];
         if (bad !== undefined) {
-            throw new SourceError(`a description links to "${bad}" — a link goes to a web or mail address (https:, http:, mailto:) or a path`, line);
+            throw new SourceError(`a description's link: ${refusedLinkReason(bad, refusedScheme(bad))}`, line);
         }
     };
     for (const stmt of statements) {

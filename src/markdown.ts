@@ -7,6 +7,8 @@
  * SVG's hover text, which can't show formatting.
  */
 
+import { refusedScheme } from './links.js';
+
 type Block = { kind: 'paragraph'; lines: string[] } | { kind: 'list'; ordered: boolean; items: string[] };
 
 const BULLET = /^\s*[-*]\s+(.*)$/;
@@ -45,12 +47,9 @@ function blocksOf(text: string): Block[] {
 
 const LINK = /\[([^\]]+)\]\(([^)\s]+)\)/g;
 
-/** The addresses a description may link to: the web, mail, or a path with no scheme. */
-const SAFE_ADDRESS = /^(https?:|mailto:|[^:]*$)/i;
-
-/** Every link address in a description that the page would refuse to follow. */
+/** Every link address in a description that the page would refuse to follow, as the same rule refuses a `url:`. */
 export function unsafeLinks(text: string): string[] {
-  return [...text.matchAll(LINK)].map((match) => match[2]!).filter((href) => !SAFE_ADDRESS.test(href));
+  return [...text.matchAll(LINK)].map((match) => match[2]!).filter((href) => refusedScheme(href) !== undefined);
 }
 
 function escapeHtml(text: string): string {
@@ -66,7 +65,7 @@ function inlineHtml(text: string): string {
   });
   const links: string[] = [];
   out = out.replace(LINK, (_, label: string, href: string) => {
-    const safe = SAFE_ADDRESS.test(href) ? href : '#';
+    const safe = refusedScheme(href) === undefined ? href : '#';
     links.push(`<a href="${escapeHtml(safe)}" target="_blank" rel="noopener">${marks(escapeHtml(label))}</a>`);
     return `\u0001${links.length - 1}\u0001`;
   });
