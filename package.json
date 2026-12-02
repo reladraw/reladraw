@@ -1,6 +1,6 @@
 {
   "name": "reladraw",
-  "version": "0.36.1",
+  "version": "0.36.2",
   "description": "A diagram language where you say where things go.",
   "type": "module",
   "bin": {
