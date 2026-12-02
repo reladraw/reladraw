@@ -1,4 +1,4 @@
-# Syntax reference — 0.36.0
+# Syntax reference — 0.36.1
 
 What the language accepts. The changelog at the end lists what changed in each published version; 0.17.0's changes are large, and its entry has a table of every old spelling and what to write instead.
 
@@ -1593,7 +1593,7 @@ Designed and absent from the code.
 
 Pre-1.0, so the minor number is where a breaking change goes. Every removal is refused by name with the replacement quoted, rather than dropped in silence: an older file stops with an error saying what to write instead.
 
-**Unreleased**
+**0.36.1**
 
 - On the `--page` page and in the playground, a grabbed diagram (`g`) is marked by a thin blue frame and a quiet hint instead of a thick accent border and a solid label.
 - On the `--page` page and in the playground, dragging the diagram to pan it no longer selects its text. (#31)
