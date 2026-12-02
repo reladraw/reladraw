@@ -165,8 +165,16 @@ function edgeNodeOverlaps(layout: Layout, routes: Map<LayoutEdge, Route>): Findi
       const inner = { x: node.x + 1, y: node.y + 1, width: node.width - 2, height: node.height - 2 };
       const face = faceOfNode(node);
       const through = face.round || face.outline ? crossingCircle(trace, node, face) : crossing(trace, inner);
-      if (through === undefined) continue;
       const own = node === edge.from || node === edge.to;
+      if (through === undefined) {
+        const side = drawsBorder(node) ? alongBorder(trace, face) : undefined;
+        if (side === undefined) continue;
+        const words = `line ${describeEdge(edge)} ${own ? 'runs along its own box' : 'runs along node'} ${node.name}, on its ${side}, ` +
+          'where the border hides it';
+        const hint = own && edge.look.path === 'straight' ? '; to go round, write `line: (path: square)` or `line: (path: curved)`' : '';
+        found.push(new Finding('edge-node-overlap', words + hint, edge.line, naming(layout, { edges: [edge], nodes: [node] })));
+        continue;
+      }
       const words = `line ${describeEdge(edge)} ${own ? 'runs through its own box' : 'crosses node'} ${node.name}, ` +
         `${through.enters === through.leaves ? `in and out of its ${through.enters}` : `entering its ${through.enters} and leaving its ${through.leaves}`}`;
       const hint = own && edge.look.path !== 'straight'
@@ -186,7 +194,7 @@ function edgeNodeOverlaps(layout: Layout, routes: Map<LayoutEdge, Route>): Findi
 function dropInner(found: Finding[], layout: Layout): Finding[] {
   const byName = new Map(layout.nodes.map((node) => [node.name, node]));
   const key = (finding: Finding): { prefix: string; node: LayoutNode | undefined } => {
-    const match = /^(line .*? (?:crosses node|runs through its own box)) (\S+),/.exec(finding.message);
+    const match = /^(line .*? (?:crosses node|runs through its own box|runs along node|runs along its own box)) (\S+),/.exec(finding.message);
     return { prefix: `${finding.line}\n${match?.[1] ?? ''}`, node: byName.get(match?.[2] ?? '') };
   };
   const reported = new Set(found.map((finding) => {
@@ -270,6 +278,55 @@ function crossing(trace: { x: number; y: number }[], box: { x: number; y: number
   if (enters === undefined || leaves === undefined) return undefined;
   return { enters, leaves };
 }
+
+/** Whether a node draws a border a line could be lost in: not a box with no outline, an icon, or `border: none`. */
+function drawsBorder(node: LayoutNode): boolean {
+  return node.body.kind === 'shape' && node.appearance['border'] !== 'none';
+}
+
+/**
+ * The side of a box a polyline lies along for more than a point, as the line
+ * and the border are drawn on one spot and the line can't be told from it;
+ * undefined when it nowhere does. A line meeting a side, or crossing a
+ * corner, touches the border at a point and isn't counted. A circle has no
+ * straight stretch to lie along; any other outline is taken edge by edge.
+ */
+function alongBorder(trace: { x: number; y: number }[], face: Face): string | undefined {
+  if (face.round) return undefined;
+  const corners = face.outline ?? [
+    { x: face.x, y: face.y },
+    { x: face.x + face.width, y: face.y },
+    { x: face.x + face.width, y: face.y + face.height },
+    { x: face.x, y: face.y + face.height },
+  ];
+  const center = centerOf(face);
+  for (let index = 1; index < trace.length; index += 1) {
+    const a = trace[index - 1]!;
+    const b = trace[index]!;
+    for (let corner = 0; corner < corners.length; corner += 1) {
+      const p = corners[corner]!;
+      const q = corners[(corner + 1) % corners.length]!;
+      const length = Math.hypot(q.x - p.x, q.y - p.y);
+      if (length <= EPSILON) continue;
+      // How far each end of the line's piece lies off the border's edge, and
+      // where along that edge it falls.
+      const ux = (q.x - p.x) / length;
+      const uy = (q.y - p.y) / length;
+      const off = (r: { x: number; y: number }): number => Math.abs((r.x - p.x) * uy - (r.y - p.y) * ux);
+      const at = (r: { x: number; y: number }): number => (r.x - p.x) * ux + (r.y - p.y) * uy;
+      if (off(a) > EPSILON || off(b) > EPSILON) continue;
+      const shared = Math.min(length, Math.max(at(a), at(b))) - Math.max(0, Math.min(at(a), at(b)));
+      if (shared <= ALONG_AT_LEAST) continue;
+      const dx = (p.x + q.x) / 2 - center.x;
+      const dy = (p.y + q.y) / 2 - center.y;
+      return Math.abs(dx) / face.width >= Math.abs(dy) / face.height ? (dx >= 0 ? 'right' : 'left') : dy >= 0 ? 'bottom' : 'top';
+    }
+  }
+  return undefined;
+}
+
+/** How long a stretch of border a line must share to be lost in it, past a corner's worth of touching. */
+const ALONG_AT_LEAST = 2;
 
 /**
  * The same for a circle, or any outline but a rectangle's, which is drawn in

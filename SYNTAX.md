@@ -1299,7 +1299,7 @@ An **error** means the file can't be drawn: an unknown key, two placements on on
 |---|---|---|
 | `text-overlap` | a text on another text, on a line it doesn't belong to, or on a node it doesn't belong to; a text running out past the border of the container it sits in; a node over its container's title | on |
 | `text-overflow` | a text running out of a box whose stated size is too small for it | on |
-| `edge-node-overlap` | a line across a node that isn't one of its ends, or through its own ends | on |
+| `edge-node-overlap` | a line across a node that isn't one of its ends, or through its own ends; or lying along a node's drawn border, where the border hides it | on |
 | `edge-overlap` | two lines on one run for a stretch, however short; a collapsed bundle's bus, and lines from one statement such as `edge a -> b, c`, shared on purpose, are not reported | on |
 | `crowded-edge-ends` | several line ends bunched on a side too short to space them: two ends' marks would touch, or, where neither has a mark, the lines come within a third of a unit | on |
 | `node-overlap` | two nodes on one spot that no layout, `inside`, `on` or `overlap: allow` accounts for; `inside hub top-right` accounts for covering `hub`, not `hub`'s other children, and a box that draws nothing (no fill, border or text) can't be covered | on |
@@ -1592,6 +1592,10 @@ Designed and absent from the code.
 ## Changelog
 
 Pre-1.0, so the minor number is where a breaking change goes. Every removal is refused by name with the replacement quoted, rather than dropped in silence: an older file stops with an error saying what to write instead.
+
+**Unreleased**
+
+- A line lying along a box's border is reported as `edge-node-overlap`, since the border hides it: a straight line from the top of one box to the top of another level with it used to run along both tops with nothing said. It is still drawn as written; for a line along its own box the finding suggests `line: (path: square)` or `line: (path: curved)`. A box with no border drawn (`shape: none`, `border: none`, an icon) isn't counted. (#32)
 
 **0.36.1**
 
