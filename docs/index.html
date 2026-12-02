@@ -81,7 +81,7 @@
   #scale .fitted { color: var(--accent); }
   #scale { min-width: 6em; text-align: center; color: var(--muted); font-variant-numeric: tabular-nums; font-size: 13px; }
   main { position: relative; flex: 1; display: flex; min-height: 0; }
-  #view { position: relative; flex: 1; overflow: hidden; touch-action: none; cursor: grab; }
+  #view { position: relative; flex: 1; overflow: hidden; touch-action: none; cursor: grab; -webkit-user-select: none; user-select: none; }
   #view.dragging { cursor: grabbing; }
   #view.grabbed::after {
     content: ''; position: absolute; inset: 0; z-index: 3; pointer-events: none;
@@ -27297,7 +27297,7 @@ const PAGE_STYLE = String.raw `
   #scale .fitted { color: var(--accent); }
   #scale { min-width: 6em; text-align: center; color: var(--muted); font-variant-numeric: tabular-nums; font-size: 13px; }
   main { position: relative; flex: 1; display: flex; min-height: 0; }
-  #view { position: relative; flex: 1; overflow: hidden; touch-action: none; cursor: grab; }
+  #view { position: relative; flex: 1; overflow: hidden; touch-action: none; cursor: grab; -webkit-user-select: none; user-select: none; }
   #view.dragging { cursor: grabbing; }
   #view.grabbed::after {
     content: ''; position: absolute; inset: 0; z-index: 3; pointer-events: none;

@@ -1596,6 +1596,7 @@ Pre-1.0, so the minor number is where a breaking change goes. Every removal is r
 **Unreleased**
 
 - On the `--page` page and in the playground, a grabbed diagram (`g`) is marked by a thin blue frame and a quiet hint instead of a thick accent border and a solid label.
+- On the `--page` page and in the playground, dragging the diagram to pan it no longer selects its text. (#31)
 
 **0.36.0**
 
