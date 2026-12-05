@@ -1,4 +1,5 @@
 import { fileChecks, findings, type Finding } from './checks.js';
+import type { Mark } from './ast.js';
 import { SourceError } from './errors.js';
 import type { DrawOptions } from './index.js';
 import { blame, parse } from './parser.js';
@@ -223,10 +224,13 @@ function graphOf(layout: Layout, themes: Record<string, ThemeView>): Graph {
     };
   }
   const edges = layout.edges.map((edge) => {
-    // The upstream end is the one a line runs from: the end without a mark
-    // when only the other has one, and otherwise the end written first.
-    const [, start = '', , end = ''] = edge.arrow.match(/^(.*?)(-{1,2})(.*)$/) ?? [];
-    const backwards = start !== '' && end === '';
+    // The upstream end is the one a line runs from: the end without an
+    // arrowhead when only the other has one, and otherwise the end written
+    // first. The marks are the drawn ones, whether the arrow, `from-mark:`,
+    // `to-mark:` or a style put them there; a dot, a diamond or a crow's foot
+    // says nothing about which way the line runs.
+    const head = (mark: Mark) => mark === 'arrow' || mark === 'oarrow' || mark === 'vee';
+    const backwards = head(edge.marks.from) && !head(edge.marks.to);
     const [up, down] = backwards ? [edge.to, edge.from] : [edge.from, edge.to];
     const text = edge.texts.map((one) => plainText(one.text)).filter((one) => one !== '').join(' · ');
     return {

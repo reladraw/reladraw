@@ -165,33 +165,47 @@ export const PAGE_STYLE = String.raw`
   #selected .link svg { flex: none; }
   #selected .ends button { border-color: transparent; padding: 1px 4px; margin: 0 2px 0 -4px; font-size: 14px; }
   #selected .ends button:hover { text-decoration: underline; }
-  #selected .all { margin-top: 12px; font-size: 12px; }
+  #selected .reach { margin-top: 12px; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; font-size: 12px; }
+  #selected .reach .label { color: var(--muted); margin-right: 2px; }
+  #selected .reach button { font-size: 12px; padding: 2px 7px; }
+  /* The one pressed is filled with the color it lights in, so it can't be
+     mistaken for the others. */
+  #selected .reach button[aria-pressed="true"] { color: #141414; font-weight: 600; border-color: transparent; }
+  #selected .reach button[data-reach="up"][aria-pressed="true"] { background: var(--up); }
+  #selected .reach button[data-reach="down"][aria-pressed="true"] { background: var(--down); }
+  #selected .reach button[data-reach="both"][aria-pressed="true"] { background: var(--both); }
+  #selected .reach .both-key { flex-basis: 100%; display: flex; align-items: center; gap: 6px; color: var(--muted); margin-top: 4px; }
 
   /* A click selects a box or a line. It stays amber; what feeds it is green and
-     what it feeds is red, the lines dashed and running the way they go; the
-     rest dims. Fixed colors rather than the theme's, so they mean the same in
+     what it feeds is red, and what is both, in a loop with it, is purple; the
+     lines dashed and running the way they go; the rest dims. Fixed colors rather than the theme's, so they mean the same in
      every theme, and chosen to stay apart for the commonest color blindness. */
   #view g[data-node], #view g[data-edge] { cursor: pointer; }
   #view g.has-links:hover text { text-decoration: underline; }
-  #view svg.selecting g[data-name]:not(.sel):not(.up):not(.down) { opacity: .3; }
+  #view svg.selecting g[data-name]:not(.sel):not(.up):not(.down):not(.both) { opacity: .3; }
   #view g[data-node].sel { filter: drop-shadow(0 0 2px var(--sel)) drop-shadow(0 0 6px var(--sel)); }
   #view g[data-node].up { filter: drop-shadow(0 0 2px var(--up)) drop-shadow(0 0 4px color-mix(in srgb, var(--up) 60%, transparent)); }
   #view g[data-node].down { filter: drop-shadow(0 0 2px var(--down)) drop-shadow(0 0 4px color-mix(in srgb, var(--down) 60%, transparent)); }
+  #view g[data-node].both { filter: drop-shadow(0 0 2px var(--both)) drop-shadow(0 0 4px color-mix(in srgb, var(--both) 60%, transparent)); }
   #view g[data-node].sel > :is(rect, path, circle, ellipse, polygon)[stroke]:not([stroke="none"]),
   #view g[data-node].sel > a > :is(rect, path, circle, ellipse, polygon)[stroke]:not([stroke="none"]) { stroke: var(--sel); stroke-width: 2.5; }
   #view g[data-node].up > :is(rect, path, circle, ellipse, polygon)[stroke]:not([stroke="none"]),
   #view g[data-node].up > a > :is(rect, path, circle, ellipse, polygon)[stroke]:not([stroke="none"]) { stroke: var(--up); stroke-width: 2; }
   #view g[data-node].down > :is(rect, path, circle, ellipse, polygon)[stroke]:not([stroke="none"]),
   #view g[data-node].down > a > :is(rect, path, circle, ellipse, polygon)[stroke]:not([stroke="none"]) { stroke: var(--down); stroke-width: 2; }
+  #view g[data-node].both > :is(rect, path, circle, ellipse, polygon)[stroke]:not([stroke="none"]),
+  #view g[data-node].both > a > :is(rect, path, circle, ellipse, polygon)[stroke]:not([stroke="none"]) { stroke: var(--both); stroke-width: 2; }
   /* Bare text has no outline for the glow to follow, and a glow round each
      letter only blurs them, so its text takes the color instead. */
   #view g[data-node].bare { filter: none; }
   #view g[data-node].bare.sel text { fill: var(--sel); }
   #view g[data-node].bare.up text { fill: var(--up); }
   #view g[data-node].bare.down text { fill: var(--down); }
+  #view g[data-node].bare.both text { fill: var(--both); }
   #view g[data-edge].sel :is(line, path[fill="none"], polyline):not(.target) { stroke: var(--sel); stroke-width: 2; }
   #view g[data-edge].up :is(line, path[fill="none"], polyline):not(.target) { stroke: var(--up); stroke-dasharray: 8 5; animation: run .9s linear infinite; }
   #view g[data-edge].down :is(line, path[fill="none"], polyline):not(.target) { stroke: var(--down); stroke-dasharray: 8 5; animation: run .9s linear infinite; }
+  #view g[data-edge].both :is(line, path[fill="none"], polyline):not(.target) { stroke: var(--both); stroke-dasharray: 8 5; animation: run .9s linear infinite; }
   #view g[data-edge] .target { stroke: #000 !important; stroke-opacity: 0; }
   #view svg.hinting g[data-name]:not(.hint-on) { opacity: .25 !important; }
   #view svg.hinting g[data-name].hint-on { opacity: 1 !important; }

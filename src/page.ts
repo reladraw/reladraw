@@ -234,7 +234,7 @@ function page(parts: PageParts, editing: Editing | null, framing?: Framing, list
     pick: list ? PICK : '',
     colors: [
       ...Object.entries(opening.colors).map(([key, value]) => `${key}: ${value};`),
-      '--sel: #e0b25a; --up: #22b98c; --down: #e5484d;',
+      '--sel: #e0b25a; --up: #22b98c; --down: #e5484d; --both: #a78bfa;',
     ].join(' '),
     cheatsheet: editing ? CHEATSHEET : '',
     dialogs: (editing ? FORMAT_DIALOG : '') + (savesAs ? DIALOGS : ''),

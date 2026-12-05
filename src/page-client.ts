@@ -828,12 +828,15 @@ function panZoom(view, stage, label, buttons) {
   /* ---- selecting a box or a line ---- */
 
   // A click selects and never follows a link: the links are in the panel,
-  // and a link is followed only from there. One line out lights by default;
-  // the panel's button lights everything upstream and downstream.
+  // and a link is followed only from there. One line out each way lights by
+  // default; the panel's buttons light everything upstream, everything
+  // downstream, or everything both ways. A box or line that is both upstream
+  // and downstream, in a loop with the selection, has a color of its own.
   var graph = DATA.graph;
   var selectedPanel = document.getElementById('selected');
   var selection = null;
-  var everything = false;
+  // 'near', 'up', 'down' or 'both'.
+  var reach = 'near';
 
   function each(list, fn) { Array.prototype.forEach.call(list, fn); }
   function nodeGroups(name) { return svg.querySelectorAll('g[data-node="' + CSS.escape(name) + '"]'); }
@@ -873,14 +876,17 @@ function panZoom(view, stage, label, buttons) {
 
   function clearMarks() {
     svg.classList.remove('selecting');
-    each(svg.querySelectorAll('.sel, .up, .down'), function (group) { group.classList.remove('sel', 'up', 'down'); });
+    each(svg.querySelectorAll('.sel, .up, .down, .both'), function (group) { group.classList.remove('sel', 'up', 'down', 'both'); });
   }
 
   // What lights: the edges into and out of a node, and the nodes at their far
-  // ends; with everything, on through every line upstream and downstream.
+  // ends; upstream, downstream or both, on through every line that way. Asked
+  // for one way only, the other way doesn't light at all.
   function lightFrom(startUp, startDown) {
     var up = {}, down = {}, upEdges = {}, downEdges = {};
     function walk(names, seen, edges, toward) {
+      var on = reach === toward || reach === 'both';
+      if (!on && reach !== 'near') return;
       var queue = names.slice();
       while (queue.length) {
         var at = queue.shift();
@@ -889,7 +895,7 @@ function panZoom(view, stage, label, buttons) {
           var far = toward === 'up' ? edge.up : edge.down;
           if (near !== at || edges[index]) return;
           edges[index] = true;
-          if (!seen[far]) { seen[far] = true; if (everything) queue.push(far); }
+          if (!seen[far]) { seen[far] = true; if (on) queue.push(far); }
         });
       }
     }
@@ -897,6 +903,9 @@ function panZoom(view, stage, label, buttons) {
     walk(startDown, down, downEdges, 'down');
     return { up: up, down: down, upEdges: upEdges, downEdges: downEdges };
   }
+
+  // The class a lit box or line wears: one way, or both ways round a loop.
+  function way(isUp, isDown) { return isUp && isDown ? 'both' : isUp ? 'up' : 'down'; }
 
   function select(next) {
     selection = next;
@@ -910,19 +919,24 @@ function panZoom(view, stage, label, buttons) {
     } else {
       var edge = graph.edges[next.key];
       each(edgeGroups(next.key), function (group) { group.classList.add('sel'); });
-      // One line out from a line is its two ends; everything goes on from them.
-      lit = everything ? lightFrom([edge.up], [edge.down]) : { up: {}, down: {}, upEdges: {}, downEdges: {} };
-      lit.up[edge.up] = true;
-      lit.down[edge.down] = true;
+      // One line out from a line is its two ends; everything goes on from
+      // them, from the upstream end, the downstream end or both.
+      lit = reach === 'near' ? { up: {}, down: {}, upEdges: {}, downEdges: {} } : lightFrom([edge.up], [edge.down]);
+      if (reach !== 'down') lit.up[edge.up] = true;
+      if (reach !== 'up') lit.down[edge.down] = true;
       delete lit.upEdges[next.key];
       delete lit.downEdges[next.key];
     }
-    Object.keys(lit.upEdges).forEach(function (index) { each(edgeGroups(index), function (group) { group.classList.add('up'); }); });
-    Object.keys(lit.downEdges).forEach(function (index) { each(edgeGroups(index), function (group) { group.classList.add('down'); }); });
-    Object.keys(lit.up).forEach(function (name) { if (!(next.kind === 'node' && name === next.key)) each(nodeGroups(name), function (group) { group.classList.add('up'); }); });
-    Object.keys(lit.down).forEach(function (name) {
-      if (next.kind === 'node' && name === next.key) return;
-      each(nodeGroups(name), function (group) { if (!group.classList.contains('up')) group.classList.add('down'); });
+    var edgesLit = Object.assign({}, lit.upEdges, lit.downEdges);
+    Object.keys(edgesLit).forEach(function (index) {
+      var name = way(!!lit.upEdges[index], !!lit.downEdges[index]);
+      each(edgeGroups(index), function (group) { group.classList.add(name); });
+    });
+    var nodesLit = Object.assign({}, lit.up, lit.down);
+    Object.keys(nodesLit).forEach(function (key) {
+      if (next.kind === 'node' && key === next.key) return;
+      var name = way(!!lit.up[key], !!lit.down[key]);
+      each(nodeGroups(key), function (group) { group.classList.add(name); });
     });
     showSelected();
     markSource(next.kind === 'node' ? nodeGroups(next.key) : edgeGroups(next.key));
@@ -1018,11 +1032,24 @@ function panZoom(view, stage, label, buttons) {
     var goes = element('h3', '', 'Goes to');
     goes.insertAdjacentHTML('beforeend', sample('var(--down)'));
     selectedPanel.append(goes, endsList(to));
-    var all = element('button', 'all', 'Light everything upstream and downstream');
-    all.type = 'button';
-    all.setAttribute('aria-pressed', String(everything));
-    all.onclick = function () { everything = !everything; select(selection); };
-    selectedPanel.append(all);
+    // Light everything one way, the other or both; pressed again, back to one
+    // line out each way.
+    var reaches = element('div', 'reach');
+    reaches.append(element('span', 'label', 'Light everything'));
+    [['up', 'upstream'], ['down', 'downstream'], ['both', 'both ways']].forEach(function (choice) {
+      var button = element('button', '', choice[1]);
+      button.type = 'button';
+      button.setAttribute('data-reach', choice[0]);
+      button.setAttribute('aria-pressed', String(reach === choice[0]));
+      button.onclick = function () { reach = reach === choice[0] ? 'near' : choice[0]; select(selection); };
+      reaches.append(button);
+    });
+    if (svg.querySelector('.both')) {
+      var both = element('div', 'both-key', 'in a loop with it: both upstream and downstream');
+      both.insertAdjacentHTML('afterbegin', sample('var(--both)'));
+      reaches.append(both);
+    }
+    selectedPanel.append(reaches);
     // Last, so a long description never pushes the rest out of view, and the
     // sections above stay where they are whatever is selected.
     if (description) {
