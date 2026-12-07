@@ -1,4 +1,4 @@
-# Syntax reference — 0.36.2
+# Syntax reference — 0.37.0
 
 What the language accepts. The changelog at the end lists what changed in each published version; 0.17.0's changes are large, and its entry has a table of every old spelling and what to write instead.
 
@@ -1593,10 +1593,11 @@ Designed and absent from the code.
 
 Pre-1.0, so the minor number is where a breaking change goes. Every removal is refused by name with the replacement quoted, rather than dropped in silence: an older file stops with an error saying what to write instead.
 
-**Unreleased**
+**0.37.0**
 
 - On the `--page` page, selecting a box lights what feeds it and what it feeds by the arrowheads as drawn: one given by `from-mark:`, `to-mark:` or a style now counts, where only the arrow written in the line used to. A dot, a diamond or a crow's foot no longer counts as an arrowhead, so `a o-- b` runs from `a` as written.
 - On the `--page` page, the panel's one button for lighting everything upstream and downstream is now three: everything upstream, everything downstream, or both ways. A box or line that is both upstream and downstream of the selection, in a loop with it, is purple instead of green.
+- The skill says that a line whose two ends face the same way, as in `from: top  to: top`, needs `line: (path: square)` or `line: (path: curved)`, since a straight one runs along the borders or through the boxes. (#32)
 
 **0.36.2**
 
