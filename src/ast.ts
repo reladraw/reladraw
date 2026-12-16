@@ -388,11 +388,13 @@ export const PLACEMENT_KEYS = ['gap'] as const;
 export const CONTENTS_KEYS = ['widths', 'align'] as const;
 
 /**
- * What `layout: column (…)` and `layout: row (…)` take in their bracket.
- * `align` is read only to be refused by name: it now means where along a side,
- * and lining the children up is `align-children`.
+ * What a layout's bracket may hold: `layout: column (…)`, `layout: row (…)`,
+ * `layout: venn (heights: …)` and `layout: deck (step: …, step-up: …,
+ * step-left: …)`. Which layout takes which is checked once the layout is
+ * known. `align` is read only to be refused by name: it now means where along
+ * a side, and lining the children up is `align-children`.
  */
-export const LAYOUT_KEYS = ['gap', 'widths', 'align-children', 'align', 'centers', 'heights'] as const;
+export const LAYOUT_KEYS = ['gap', 'widths', 'align-children', 'align', 'centers', 'heights', 'step', 'step-up', 'step-left'] as const;
 
 /**
  * Where `gather-children:` puts a container's children in its spare room: a

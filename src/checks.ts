@@ -141,6 +141,7 @@ export function findings(layout: Layout, checks: Checks): Finding[] {
     if (checks['edge-crossings']) found.push(...edgeCrossings(layout, plan.routes));
     if (checks['text-overlap']) found.push(...textOverlaps(layout, plan.routes));
   }
+  if (checks['text-overlap']) found.push(...coveredCardTexts(layout));
   return found.sort((a, b) => a.line - b.line);
 }
 
@@ -854,6 +855,46 @@ function textOverlaps(layout: Layout, routes: Map<LayoutEdge, Route>): Finding[]
       );
     }
     active.push(item);
+  }
+  return found;
+}
+
+/**
+ * A deck card's text hidden by a card in front of it, which a step too small
+ * for the text does (`layout: deck (step: …)`). Cards overlapping each other
+ * is what a deck is, so only the text is reported, on the deck's line, since
+ * the step is said there. The text shows above the card in front, or to its
+ * left, so the finding names the step that clears it each way.
+ */
+function coveredCardTexts(layout: Layout): Finding[] {
+  const found: Finding[] = [];
+  for (const deck of layout.nodes) {
+    if (deck.appearance['layout'] !== 'deck') continue;
+    const cards = deck.children.filter((child) => child !== deck.heading && !joinedToText(child));
+    cards.forEach((card, index) => {
+      const text = card.textBox;
+      if (index === 0 || card.lines.length === 0 || text.width <= EPSILON || text.height <= EPSILON) return;
+      const box = { x: card.x + text.x, y: card.y + text.y, width: text.width, height: text.height };
+      // Nearest first: the card just in front is the one a step must clear.
+      for (const front of cards.slice(0, index).reverse()) {
+        const width = Math.min(box.x + box.width, front.x + front.width) - Math.max(box.x, front.x);
+        const height = Math.min(box.y + box.height, front.y + front.height) - Math.max(box.y, front.y);
+        if (width <= EPSILON || height <= EPSILON) continue;
+        const up = Math.ceil(text.y + text.height);
+        const left = Math.ceil(text.x + text.width);
+        found.push(
+          new Finding(
+            'text-overlap',
+            `card ${front.name} covers ${coveredPart(box, front)}${card.name}'s text "${card.text}"; ${size(width, height)} — ` +
+              `layout: deck (step-up: ${up}px) shows it above, or (step-left: ${left}px) beside, ` +
+              'or leave the cards behind the front one without text',
+            deck.line,
+            naming(layout, { nodes: [front], texts: [box] }),
+          ),
+        );
+        return;
+      }
+    });
   }
   return found;
 }

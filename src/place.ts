@@ -108,6 +108,8 @@ export interface Layout {
   widths: 'natural' | 'match' | 'fill';
   /** `align-children:`: the children's starts, middles or ends even with each other. */
   align: 'start' | 'center' | 'end';
+  /** A deck's: how far each card sits up, and to the left, of the one in front, in pixels. */
+  step?: { up: number; left: number };
 }
 
 /** What `layout: venn` said: its three parts in order, whether the two sets share a height, and the gap outside each crossing border. */
@@ -2040,7 +2042,8 @@ export class Placer {
       // next one a step up and to the left behind it.
       const size = Math.max(...children.map((child) => natural(child, axis)));
       const last = children.length - 1;
-      children.forEach((child, index) => this.laid.set(`${child.name}\n${axis}`, { start: (last - index) * DECK_STEP, size }));
+      const step = layout.step === undefined ? DECK_STEP : axis === 'x' ? layout.step.left : layout.step.up;
+      children.forEach((child, index) => this.laid.set(`${child.name}\n${axis}`, { start: (last - index) * step, size }));
       return this.laid.get(key)!;
     }
     if (axis !== main && this.stretches(parent, axis)) {

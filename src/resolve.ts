@@ -25,6 +25,7 @@ import {
 import {
   DEFAULT_FONT_SIZE,
   DEFAULT_MARGIN,
+  DECK_STEP,
   GAPS,
   ICON_GAP,
   ICON_LINES,
@@ -241,6 +242,9 @@ function gatherOf(node: LayoutNode): NodeFacts['gather'] {
   };
 }
 
+/** What a deck's bracket takes. */
+const DECK_KEYS: readonly string[] = ['step', 'step-up', 'step-left'];
+
 /** `layout: column (gap: 0, widths: match, align-children: left)`, read and checked. */
 function layoutOf(node: LayoutNode): ChildLayout | undefined {
   const kind = node.appearance['layout'];
@@ -253,11 +257,42 @@ function layoutOf(node: LayoutNode): ChildLayout | undefined {
   }
   const bracket = bracketOf('layout', node.appearance);
   if (kind === 'deck') {
-    const [key] = Object.keys(bracket);
-    if (key !== undefined) {
-      throw new SourceError(`"${node.name}" has layout: deck (${key}: ${bracket[key]}), and a deck takes nothing in its bracket`, node.line);
+    for (const key of Object.keys(bracket)) {
+      if (DECK_KEYS.includes(key)) continue;
+      if (key === 'gap' || key === 'centers') {
+        throw new SourceError(
+          `"${node.name}" has layout: deck (${key}: ${bracket[key]}), and a deck's cards overlap, so nothing lies between them — ` +
+            `write step: ${bracket[key]} for how far each card sits up and to the left of the one in front`,
+          node.line,
+        );
+      }
+      throw new SourceError(
+        `"${node.name}" has layout: deck (${key}: ${bracket[key]}), and a deck takes only step:, step-up: and step-left: in its bracket`,
+        node.line,
+      );
     }
-    return { kind, widths: 'natural', align: 'center' };
+    // `step:` sets both directions, and `step-up:` or `step-left:` overrides it for its own.
+    const read = (key: string): number | undefined =>
+      bracket[key] === undefined ? undefined : gapPixels(bracket[key]!, `"${node.name}" layout: deck (${key}: …)`, node.line);
+    const both = read('step') ?? DECK_STEP;
+    const step = { up: read('step-up') ?? both, left: read('step-left') ?? both };
+    if (step.up === 0 && step.left === 0) {
+      const said = DECK_KEYS.filter((key) => bracket[key] !== undefined).map((key) => `${key}: ${bracket[key]}`).join(', ');
+      throw new SourceError(
+        `"${node.name}" has layout: deck (${said}), which puts every card exactly behind the front one, so the stack shows as one card — ` +
+          'give a step above zero',
+        node.line,
+      );
+    }
+    return { kind, widths: 'natural', align: 'center', step };
+  }
+  for (const key of DECK_KEYS) {
+    if (bracket[key] === undefined) continue;
+    throw new SourceError(
+      `"${node.name}" has layout: ${kind} (${key}: ${bracket[key]}), and ${key}: belongs to layout: deck — ` +
+        `a ${kind} spaces its children with gap:`,
+      node.line,
+    );
   }
   if (bracket['heights'] !== undefined) {
     throw new SourceError(

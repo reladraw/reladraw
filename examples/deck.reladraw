@@ -17,6 +17,12 @@ node drives.3         "Drive 3"
 // named workers.1 and workers.2, so a line can end on one.
 node workers ""  right of drives (gap: wide)  layout: deck  cards: "worker" "worker"
 
+// A deck says how far apart its cards sit with step:, or one direction with
+// step-up: and step-left:. Cards behind the front one with no text can sit
+// closer than a line of text.
+node replicas ""  right of workers (gap: wide)  layout: deck (step: 8px)  cards: "replica" "" ""
+node shards ""  below replicas (gap: wide)  layout: deck (step-up: 34px, step-left: 10px)  cards: "shard" "shard" "shard"
+
 // The deck is the whole stack. Something placed above or left of it clears
 // every card, so this sits a gap away from the back card, not the front one.
 node source "source"  above drives  style: plain
