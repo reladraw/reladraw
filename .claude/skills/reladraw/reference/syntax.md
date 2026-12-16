@@ -1,4 +1,4 @@
-# Syntax reference — 0.37.0
+# Syntax reference — 0.37.1
 
 What the language accepts. The changelog at the end lists what changed in each published version; 0.17.0's changes are large, and its entry has a table of every old spelling and what to write instead.
 
@@ -1593,7 +1593,7 @@ Designed and absent from the code.
 
 Pre-1.0, so the minor number is where a breaking change goes. Every removal is refused by name with the replacement quoted, rather than dropped in silence: an older file stops with an error saying what to write instead.
 
-**Unreleased**
+**0.37.1**
 
 - A straight line from a box back to itself with two different sides named, as in `edge job -> job  from: bottom  to: left`, is drawn across the box and reported as running through it, where it used to be refused. With a side left unnamed or the same side at both ends it is still refused, and the message now asks for the sides.
 - In the editor of `reladraw serve` and the playground, two spaces stay two spaces where macOS would turn them into a period and a space.
