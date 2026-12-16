@@ -1535,15 +1535,38 @@ interface Segment {
 
 function route(edge: LayoutEdge, start: End, end: End, context: Context): Route {
   const subject = edge.bundle ? `bundle ${edge.name}` : `edge ${describeEdge(edge)}`;
-  // A straight line from a box back to itself has nowhere to go but along
-  // its own border; a loop needs a path that bends round something.
+  // A straight line from a box back to itself is drawn when its two ends name
+  // different sides: it cuts across the box, which the checks report. With a
+  // side left unnamed there is no side facing the box itself, and with one
+  // side named twice the line could only lie along that side's border.
   const bends = edge.look.path !== 'straight' || (edge.via ?? []).some((entry) => entry.leg?.attrs['path'] !== undefined && entry.leg.attrs['path'] !== 'straight');
   if (!edge.bundle && edge.from === edge.to && !edge.onLine?.from && !edge.onLine?.to && !bends) {
-    throw new SourceError(
-      `${subject} goes from ${edge.from.name} back to itself, and a straight line can't loop — ` +
-        `write it as a loop round a side, such as from: left  to: right  via: ${edge.from.name} top  line: (path: square)`,
-      edge.line,
-    );
+    const loop = `from: left  to: right  via: ${edge.from.name} top  line: (path: square)`;
+    const sideOf = (spec: EndSpec): Side | undefined => ('side' in spec ? spec.side : undefined);
+    const unnamed = (spec: EndSpec): boolean => spec.kind === 'side' && spec.implied;
+    if (unnamed(start.spec) || unnamed(end.spec)) {
+      throw new SourceError(
+        `${subject} goes from ${edge.from.name} back to itself, and a box has no side facing itself — ` +
+          `name the sides, such as from: bottom  to: left, or write a loop round a side: ${loop}`,
+        edge.line,
+      );
+    }
+    const centered = [start, end].find((each) => each.spec.kind === 'center');
+    if (centered) {
+      throw new SourceError(
+        `${subject} goes from ${edge.from.name} back to itself, and ${centered.which}: center aims at the line's other end, ` +
+          `which is on ${edge.from.name} itself, so the line would have no length — name two different sides, such as from: bottom  to: left`,
+        edge.line,
+      );
+    }
+    const side = sideOf(start.spec);
+    if (side !== undefined && side === sideOf(end.spec)) {
+      throw new SourceError(
+        `${subject} goes from ${edge.from.name}'s ${side} back to its ${side}, and a straight line there ` +
+          `would lie along the border — name two different sides, or write a loop round a side: ${loop}`,
+        edge.line,
+      );
+    }
   }
   // A bundle has no ends: its path is its stops alone (6.6).
   const ways: Way[] = edge.bundle
