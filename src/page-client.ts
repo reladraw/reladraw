@@ -2086,7 +2086,26 @@ function panZoom(view, stage, label, buttons) {
     else typing = setTimeout(function () { draw(sourceBox.value); }, 150);
   }
 
-  sourceBox.addEventListener('input', function () {
+  // macOS turns two spaces into a period and a space ("Add period with
+  // double-space"). A key types one character, so ". " arriving as one insert
+  // is that substitution: it is put back as the two spaces typed.
+  function undoPeriodSubstitution(event) {
+    if (event.data !== '. ' || !/^insert(Text|ReplacementText)$/.test(event.inputType)) return false;
+    var end = sourceBox.selectionStart;
+    if (end !== sourceBox.selectionEnd || sourceBox.value.slice(end - 2, end) !== '. ') return false;
+    sourceBox.setSelectionRange(end - 2, end);
+    var undoable = false;
+    try { undoable = document.execCommand('insertText', false, '  '); } catch (e) {}
+    if (!undoable) {
+      sourceBox.setRangeText('  ', end - 2, end, 'end');
+      return false;
+    }
+    return true;
+  }
+
+  sourceBox.addEventListener('input', function (event) {
+    // Put back through an edit of its own, which comes here again.
+    if (undoPeriodSubstitution(event)) return;
     paintSource();
     edited();
     drawSoon();
