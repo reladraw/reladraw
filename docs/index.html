@@ -1206,11 +1206,13 @@ const PLACEMENT_KEYS = ['gap'];
  */
 const CONTENTS_KEYS = ['widths', 'align'];
 /**
- * What `layout: column (…)` and `layout: row (…)` take in their bracket.
- * `align` is read only to be refused by name: it now means where along a side,
- * and lining the children up is `align-children`.
+ * What a layout's bracket may hold: `layout: column (…)`, `layout: row (…)`,
+ * `layout: venn (heights: …)` and `layout: deck (step: …, step-up: …,
+ * step-left: …)`. Which layout takes which is checked once the layout is
+ * known. `align` is read only to be refused by name: it now means where along
+ * a side, and lining the children up is `align-children`.
  */
-const LAYOUT_KEYS = ['gap', 'widths', 'align-children', 'align', 'centers', 'heights'];
+const LAYOUT_KEYS = ['gap', 'widths', 'align-children', 'align', 'centers', 'heights', 'step', 'step-up', 'step-left'];
 /**
  * Where `gather-children:` puts a container's children in its spare room: a
  * side, a corner, or the middle.
@@ -4789,7 +4791,8 @@ class Placer {
             // next one a step up and to the left behind it.
             const size = Math.max(...children.map((child) => natural(child, axis)));
             const last = children.length - 1;
-            children.forEach((child, index) => this.laid.set(`${child.name}\n${axis}`, { start: (last - index) * DECK_STEP, size }));
+            const step = layout.step === undefined ? DECK_STEP : axis === 'x' ? layout.step.left : layout.step.up;
+            children.forEach((child, index) => this.laid.set(`${child.name}\n${axis}`, { start: (last - index) * step, size }));
             return this.laid.get(key);
         }
         if (axis !== main && this.stretches(parent, axis)) {
@@ -13018,6 +13021,8 @@ function findings(layout, checks) {
         if (checks['text-overlap'])
             found.push(...textOverlaps(layout, plan.routes));
     }
+    if (checks['text-overlap'])
+        found.push(...coveredCardTexts(layout));
     return found.sort((a, b) => a.line - b.line);
 }
 /**
@@ -13682,6 +13687,41 @@ function textOverlaps(layout, routes) {
             found.push(new Finding('text-overlap', `text "${text.words}" covers ${coveredPart(node.box, text.box)}node ${node.node.name}; ${size(width, height)}`, text.line, naming(layout, { texts: [text.box], nodes: [node.node] })));
         }
         active.push(item);
+    }
+    return found;
+}
+/**
+ * A deck card's text hidden by a card in front of it, which a step too small
+ * for the text does (`layout: deck (step: …)`). Cards overlapping each other
+ * is what a deck is, so only the text is reported, on the deck's line, since
+ * the step is said there. The text shows above the card in front, or to its
+ * left, so the finding names the step that clears it each way.
+ */
+function coveredCardTexts(layout) {
+    const found = [];
+    for (const deck of layout.nodes) {
+        if (deck.appearance['layout'] !== 'deck')
+            continue;
+        const cards = deck.children.filter((child) => child !== deck.heading && !joinedToText(child));
+        cards.forEach((card, index) => {
+            const text = card.textBox;
+            if (index === 0 || card.lines.length === 0 || text.width <= EPSILON || text.height <= EPSILON)
+                return;
+            const box = { x: card.x + text.x, y: card.y + text.y, width: text.width, height: text.height };
+            // Nearest first: the card just in front is the one a step must clear.
+            for (const front of cards.slice(0, index).reverse()) {
+                const width = Math.min(box.x + box.width, front.x + front.width) - Math.max(box.x, front.x);
+                const height = Math.min(box.y + box.height, front.y + front.height) - Math.max(box.y, front.y);
+                if (width <= EPSILON || height <= EPSILON)
+                    continue;
+                const up = Math.ceil(text.y + text.height);
+                const left = Math.ceil(text.x + text.width);
+                found.push(new Finding('text-overlap', `card ${front.name} covers ${coveredPart(box, front)}${card.name}'s text "${card.text}"; ${size(width, height)} — ` +
+                    `layout: deck (step-up: ${up}px) shows it above, or (step-left: ${left}px) beside, ` +
+                    'or leave the cards behind the front one without text', deck.line, naming(layout, { nodes: [front], texts: [box] })));
+                return;
+            }
+        });
     }
     return found;
 }
@@ -20329,6 +20369,8 @@ function gatherOf(node) {
         y: parts.includes('top') ? 'start' : parts.includes('bottom') ? 'end' : 'center',
     };
 }
+/** What a deck's bracket takes. */
+const DECK_KEYS = ['step', 'step-up', 'step-left'];
 /** `layout: column (gap: 0, widths: match, align-children: left)`, read and checked. */
 function layoutOf(node) {
     const kind = node.appearance['layout'];
@@ -20342,11 +20384,31 @@ function layoutOf(node) {
     }
     const bracket = bracketOf('layout', node.appearance);
     if (kind === 'deck') {
-        const [key] = Object.keys(bracket);
-        if (key !== undefined) {
-            throw new SourceError(`"${node.name}" has layout: deck (${key}: ${bracket[key]}), and a deck takes nothing in its bracket`, node.line);
+        for (const key of Object.keys(bracket)) {
+            if (DECK_KEYS.includes(key))
+                continue;
+            if (key === 'gap' || key === 'centers') {
+                throw new SourceError(`"${node.name}" has layout: deck (${key}: ${bracket[key]}), and a deck's cards overlap, so nothing lies between them — ` +
+                    `write step: ${bracket[key]} for how far each card sits up and to the left of the one in front`, node.line);
+            }
+            throw new SourceError(`"${node.name}" has layout: deck (${key}: ${bracket[key]}), and a deck takes only step:, step-up: and step-left: in its bracket`, node.line);
         }
-        return { kind, widths: 'natural', align: 'center' };
+        // `step:` sets both directions, and `step-up:` or `step-left:` overrides it for its own.
+        const read = (key) => bracket[key] === undefined ? undefined : gapPixels(bracket[key], `"${node.name}" layout: deck (${key}: …)`, node.line);
+        const both = read('step') ?? DECK_STEP;
+        const step = { up: read('step-up') ?? both, left: read('step-left') ?? both };
+        if (step.up === 0 && step.left === 0) {
+            const said = DECK_KEYS.filter((key) => bracket[key] !== undefined).map((key) => `${key}: ${bracket[key]}`).join(', ');
+            throw new SourceError(`"${node.name}" has layout: deck (${said}), which puts every card exactly behind the front one, so the stack shows as one card — ` +
+                'give a step above zero', node.line);
+        }
+        return { kind, widths: 'natural', align: 'center', step };
+    }
+    for (const key of DECK_KEYS) {
+        if (bracket[key] === undefined)
+            continue;
+        throw new SourceError(`"${node.name}" has layout: ${kind} (${key}: ${bracket[key]}), and ${key}: belongs to layout: deck — ` +
+            `a ${kind} spaces its children with gap:`, node.line);
     }
     if (bracket['heights'] !== undefined) {
         throw new SourceError(`"${node.name}" has layout: ${kind} (heights: ${bracket['heights']}), and heights: belongs to layout: venn — ` +

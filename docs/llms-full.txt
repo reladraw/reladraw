@@ -797,7 +797,7 @@ The layout's bracket takes:
 | `align-children:` | how the children line up with each other: in a column `left`, `center` (the default) or `right`; in a row `top`, `center` or `bottom`; in a venn, the two sets, `top`, `center` or `bottom` |
 | `centers: 5 apart` | space the children by their centers, not their facing sides: the even ticks of a timeline |
 
-`centers:` beside `gap:` is refused as said twice. `layout:` on a node with no children is refused. The bare `align:` in a layout is refused, naming `align-children:` and `gather-children:`, so `align:` means one thing everywhere: where along a side.
+A deck's bracket takes only `step:`, `step-up:` and `step-left:`, and they belong only to a deck. `centers:` beside `gap:` is refused as said twice. `layout:` on a node with no children is refused. The bare `align:` in a layout is refused, naming `align-children:` and `gather-children:`, so `align:` means one thing everywhere: where along a side.
 
 ### Two sets that overlap: `layout: venn`
 
@@ -837,6 +837,20 @@ node drives.1.backup "backup"
 node drives.2 "Drive 2"
 node drives.3 "Drive 3"
 ```
+
+Each card sits 34px up and 34px to the left of the one in front. `layout: deck (step: …)` says how far instead, as a number in the file's unit or in pixels, such as `(step: 1)` or `(step: 16px)`. `step-up:` and `step-left:` say it for one direction, over `step:`:
+
+```
+node drives ""  layout: deck (step-up: 34px, step-left: 10px)  cards: "Drive 1" "Drive 2"
+```
+
+A card's text that the card in front covers is reported as `text-overlap`, naming the `step-up:` that shows it above that card and the `step-left:` that shows it beside. To stack cards closer than their text allows, leave the cards behind the front one without text:
+
+```
+node drives ""  layout: deck (step: 8px)  cards: "Drive" "" ""
+```
+
+A step of zero both ways, and `gap:` or `centers:` in a deck's bracket, are refused.
 
 `cards:` names them `drives.1`, `drives.2` and on, so a line or a placement can name one card: `edge laptop -> drives.1` ends on the front card. `drives` itself is the whole stack: something placed beside, above or `even with` it measures from the stack, and a line to it ends on the stack's edge. Every card is as big as the biggest, a stated size included, and takes the front card's colors unless it states its own. A card's text sits at its top left, where it shows above the card in front, unless it says where. A card places nothing itself; the deck places it.
 
@@ -1567,7 +1581,7 @@ An **error** means the file can't be drawn: an unknown key, two placements on on
 
 | kind | reports | default |
 |---|---|---|
-| `text-overlap` | a text on another text, on a line it doesn't belong to, or on a node it doesn't belong to; a text running out past the border of the container it sits in; a node over its container's title | on |
+| `text-overlap` | a text on another text, on a line it doesn't belong to, or on a node it doesn't belong to; a text running out past the border of the container it sits in; a node over its container's title; a deck's card over the text of the card behind it | on |
 | `text-overflow` | a text running out of a box whose stated size is too small for it | on |
 | `edge-node-overlap` | a line across a node that isn't one of its ends, or through its own ends; or lying along a node's drawn border, where the border hides it | on |
 | `edge-overlap` | two lines on one run for a stretch, however short; a collapsed bundle's bus, and lines from one statement such as `edge a -> b, c`, shared on purpose, are not reported | on |
@@ -1862,6 +1876,10 @@ Designed and absent from the code.
 ## Changelog
 
 Pre-1.0, so the minor number is where a breaking change goes. Every removal is refused by name with the replacement quoted, rather than dropped in silence: an older file stops with an error saying what to write instead.
+
+**Unreleased**
+
+- `layout: deck (step: …)` sets how far each card sits up and to the left of the one in front, and `step-up:` and `step-left:` set one direction. A card's text covered by the card in front is reported as `text-overlap`. Decks that don't state a step are drawn as before.
 
 **0.37.1**
 
