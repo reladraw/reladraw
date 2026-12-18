@@ -36,7 +36,7 @@ export const KNOCKOUT_PAD = 5;
 export function patchPadding(text: LayoutEdgeText, subject: string, line: number): { x: number; y: number } {
   const written = text.textAttrs['padding'];
   if (written === undefined) return { x: KNOCKOUT_PAD, y: 0 };
-  const by = gapPixels(written, `${subject}: the text "${text.text}" padding`, line);
+  const by = gapPixels(written, `${subject}: ${labelOf(text)} padding`, line);
   return { x: by, y: by };
 }
 
@@ -281,10 +281,14 @@ export function placeLineTexts(edge: LayoutEdge, route: Route): PlacedText[] {
   const whole = measured(traceRoute(route));
   const subject = `edge ${edge.from.name} ${edge.arrow} ${edge.to.name}`;
 
+  // A label placed against another label on this line is not on the line by
+  // itself: it takes no share of the spread, and is placed after the one it names.
+  const onLine = edge.texts.filter((text) => !text.place.byLabel);
+
   // Where each text lands on the line, as a distance along the whole of it.
-  const landing: (number | undefined)[] = edge.texts.map((text) => {
+  const landing: (number | undefined)[] = onLine.map((text) => {
     const place = text.place;
-    const about = `${subject}: the text "${text.text}"`;
+    const about = `${subject}: ${labelOf(text)}`;
     const on = place.longestLevel
       ? longestLevel(route, about)
       : place.on === undefined
@@ -356,15 +360,22 @@ export function placeLineTexts(edge: LayoutEdge, route: Route): PlacedText[] {
     index = past;
   }
 
-  return edge.texts.map((text, index) => {
+  const placed = new Map<LayoutEdgeText, PlacedText>();
+  onLine.forEach((text, index) => {
     const s = landing[index]!;
     const place = text.place;
-    const spot = spotAlong(whole, s);
+    // A text with a badge is placed as one unit with it, so the words sit off
+    // the spot by half of what the badge adds beside them.
+    const badge = edge.texts.find((other) => other.place.byLabel?.joined && edge.texts[other.place.byLabel.index] === text);
+    const badgeGap = badge ? (badge.place.gap === undefined ? TEXT_GAP : gapPixels(badge.place.gap, `${subject}: ${labelOf(badge)} gap:`, edge.line)) : 0;
+    const shift = badge ? (badgeGap + badge.width) / 2 : 0;
+    const onSpot = spotAlong(whole, s);
+    const spot = { x: onSpot.x - shift, y: onSpot.y };
     const angle = angleOf(text, headingAlong(whole, s));
     const size = turned(text.width, text.height, angle);
     let center = spot;
     if (place.by && !place.onLine) {
-      const gap = place.gap === undefined ? TEXT_GAP : gapPixels(place.gap, `${subject}: the text "${text.text}" gap:`, edge.line);
+      const gap = place.gap === undefined ? TEXT_GAP : gapPixels(place.gap, `${subject}: ${labelOf(text)} gap:`, edge.line);
       center = byBox(place.by.side, text.target!, gap, size);
     } else if (place.by) {
       // The text's own edge facing the box is on the crossing, its middle at the line there.
@@ -373,11 +384,11 @@ export function placeLineTexts(edge: LayoutEdge, route: Route): PlacedText[] {
     }
     if (place.beside && place.rise?.distance !== undefined) {
       // `2 above edge`: that far from its spot on the line, the stated way, whatever the line does.
-      const by = gapPixels(place.rise.distance, `${subject}: the text "${text.text}" ${place.rise.written}`, edge.line);
+      const by = gapPixels(place.rise.distance, `${subject}: ${labelOf(text)} ${place.rise.written}`, edge.line);
       const out = { above: [0, -1], below: [0, 1], 'left of': [-1, 0], 'right of': [1, 0] }[place.beside];
       center = { x: center.x + out[0]! * by, y: center.y + out[1]! * by };
     } else if (place.beside) {
-      const gap = place.edgeGap === undefined ? TEXT_GAP : gapPixels(place.edgeGap, `${subject}: the text "${text.text}" edge-gap`, edge.line);
+      const gap = place.edgeGap === undefined ? TEXT_GAP : gapPixels(place.edgeGap, `${subject}: ${labelOf(text)} edge-gap`, edge.line);
       const clear = besideLine(whole, s, center, size, place.beside, gap);
       // `1/2 clear above edge`: that fraction of the move that clears it.
       const fraction = place.rise?.clear ?? 1;
@@ -393,7 +404,7 @@ export function placeLineTexts(edge: LayoutEdge, route: Route): PlacedText[] {
       const value = even.side === 'start' ? start + half : even.side === 'end' ? start + length - half : start + length / 2;
       center = even.axis === 'x' ? { x: value, y: center.y } : { x: center.x, y: value };
     }
-    return {
+    placed.set(text, {
       text,
       center,
       angle,
@@ -405,8 +416,45 @@ export function placeLineTexts(edge: LayoutEdge, route: Route): PlacedText[] {
       },
       // A stated distance, or less than the whole way clear, may leave it across its line on purpose.
       beside: place.beside !== undefined && place.rise?.distance === undefined && (place.rise?.clear ?? 1) >= 1,
-    };
+    });
   });
+
+  // Labels placed against labels, each after the one it names; the parser refused circles.
+  const placeAgainst = (text: LayoutEdgeText): PlacedText => {
+    const known = placed.get(text);
+    if (known) return known;
+    const by = text.place.byLabel!;
+    const other = placeAgainst(edge.texts[by.index]!);
+    const otherSize = turned(other.text.width, other.text.height, other.angle);
+    const rect = { x: other.center.x - otherSize.width / 2, y: other.center.y - otherSize.height / 2, ...otherSize };
+    const angle = angleOf(text, { x: 1, y: 0 });
+    const size = turned(text.width, text.height, angle);
+    // One unit from the other label, as a badge is: their patches clear each other.
+    const gap = gapPixels(text.place.gap ?? '1', `${subject}: ${labelOf(text)} gap:`, edge.line);
+    const center = byBox(by.side, rect, gap, size);
+    const pad = patchPadding(text, subject, edge.line);
+    const knockout = turned(text.width + pad.x * 2, text.height + pad.y * 2, angle);
+    const result: PlacedText = {
+      text,
+      center,
+      angle,
+      box: {
+        minX: center.x - knockout.width / 2,
+        minY: center.y - knockout.height / 2,
+        maxX: center.x + knockout.width / 2,
+        maxY: center.y + knockout.height / 2,
+      },
+      beside: false,
+    };
+    placed.set(text, result);
+    return result;
+  };
+  return edge.texts.map((text) => placed.get(text) ?? placeAgainst(text));
+}
+
+/** How a label is quoted in a message: `the text "sends"`, `icon mail`. */
+export function labelOf(text: LayoutEdgeText): string {
+  return text.iconName !== undefined ? `icon ${text.iconName}` : `the text "${text.text}"`;
 }
 
 /** For `2 above s1` and the rest: the text's middle, a gap off the box and centered on it the other way, as a box placed so would be. */

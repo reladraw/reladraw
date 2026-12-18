@@ -469,7 +469,7 @@ export function resolve(doc: Document, options: ResolveOptions = {}): Layout {
   // edge claims room in the gap it crosses and so has to be in hand while the
   // gaps are being worked out. Nothing here reads geometry.
   const named = collectNamed(doc.statements, byName);
-  const edges = buildEdges(statements, byName, named, styles, defaults, measurer, fontSize);
+  const edges = buildEdges(statements, byName, named, styles, defaults, measurer, fontSize, icons);
   attachDescriptions(described.attached, byName, edges);
 
   const facts = new Map(nodes.map((node) => [node, factsFor(node, measurer, fontSize)]));
@@ -1800,6 +1800,7 @@ function buildEdges(
   defaults: Map<DefaultTarget, Attrs>,
   measurer: Measurer,
   fontSize: number,
+  icons: ReadonlyMap<string, Icon> = new Map(),
 ): LayoutEdge[] {
   const edges: LayoutEdge[] = [];
   // A line's name is used before or after it is written, so every name is
@@ -1901,12 +1902,29 @@ function buildEdges(
     // A line with a link and no text was once refused, as too thin to click.
     // The render now gives it an unseen wider target along its path, and the
     // page selects a line by the same, so it is accepted.
-    const texts = stmt.texts.map(({ text, textAttrs: own, place }) => {
+    const texts = stmt.texts.map(({ text, icon, name, textAttrs: own, place }) => {
       const textAttrs = { ...bracketOf('text', appearance), ...own };
       const size = fontSizeFor('edge', textAttrs, fontSize, stmt.line);
+      if (icon !== undefined) {
+        // An icon label is two lines of text tall at the size a text on this line has, as a badge is.
+        const side = ICON_LINES * measurer.lineHeight(size);
+        return {
+          text: '',
+          icon: iconNamed(icon, stmt.line, icons),
+          iconName: icon,
+          ...(name !== undefined ? { name } : {}),
+          lines: [],
+          textAttrs,
+          place,
+          size,
+          width: side,
+          height: side,
+        };
+      }
       const lines = linesFor(text, textAttrs, `edge ${what}`, stmt.line, { styles, fontSize, base: size });
       return {
         text,
+        ...(name !== undefined ? { name } : {}),
         lines,
         textAttrs,
         place,

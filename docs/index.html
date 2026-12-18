@@ -7596,7 +7596,7 @@ function patchPadding(text, subject, line) {
     const written = text.textAttrs['padding'];
     if (written === undefined)
         return { x: KNOCKOUT_PAD, y: 0 };
-    const by = gapPixels(written, `${subject}: the text "${text.text}" padding`, line);
+    const by = gapPixels(written, `${subject}: ${labelOf(text)} padding`, line);
     return { x: by, y: by };
 }
 function measured(points) {
@@ -7825,10 +7825,13 @@ function placeLineTexts(edge, route) {
         return [];
     const whole = measured(traceRoute(route));
     const subject = `edge ${edge.from.name} ${edge.arrow} ${edge.to.name}`;
+    // A label placed against another label on this line is not on the line by
+    // itself: it takes no share of the spread, and is placed after the one it names.
+    const onLine = edge.texts.filter((text) => !text.place.byLabel);
     // Where each text lands on the line, as a distance along the whole of it.
-    const landing = edge.texts.map((text) => {
+    const landing = onLine.map((text) => {
         const place = text.place;
-        const about = `${subject}: the text "${text.text}"`;
+        const about = `${subject}: ${labelOf(text)}`;
         const on = place.longestLevel
             ? longestLevel(route, about)
             : place.on === undefined
@@ -7896,15 +7899,22 @@ function placeLineTexts(edge, route) {
             landing[index + at] = low + ((high - low) * (at + 1)) / (count + 1);
         index = past;
     }
-    return edge.texts.map((text, index) => {
+    const placed = new Map();
+    onLine.forEach((text, index) => {
         const s = landing[index];
         const place = text.place;
-        const spot = spotAlong(whole, s);
+        // A text with a badge is placed as one unit with it, so the words sit off
+        // the spot by half of what the badge adds beside them.
+        const badge = edge.texts.find((other) => other.place.byLabel?.joined && edge.texts[other.place.byLabel.index] === text);
+        const badgeGap = badge ? (badge.place.gap === undefined ? TEXT_GAP : gapPixels(badge.place.gap, `${subject}: ${labelOf(badge)} gap:`, edge.line)) : 0;
+        const shift = badge ? (badgeGap + badge.width) / 2 : 0;
+        const onSpot = spotAlong(whole, s);
+        const spot = { x: onSpot.x - shift, y: onSpot.y };
         const angle = angleOf(text, headingAlong(whole, s));
         const size = turned(text.width, text.height, angle);
         let center = spot;
         if (place.by && !place.onLine) {
-            const gap = place.gap === undefined ? TEXT_GAP : gapPixels(place.gap, `${subject}: the text "${text.text}" gap:`, edge.line);
+            const gap = place.gap === undefined ? TEXT_GAP : gapPixels(place.gap, `${subject}: ${labelOf(text)} gap:`, edge.line);
             center = byBox(place.by.side, text.target, gap, size);
         }
         else if (place.by) {
@@ -7914,12 +7924,12 @@ function placeLineTexts(edge, route) {
         }
         if (place.beside && place.rise?.distance !== undefined) {
             // `2 above edge`: that far from its spot on the line, the stated way, whatever the line does.
-            const by = gapPixels(place.rise.distance, `${subject}: the text "${text.text}" ${place.rise.written}`, edge.line);
+            const by = gapPixels(place.rise.distance, `${subject}: ${labelOf(text)} ${place.rise.written}`, edge.line);
             const out = { above: [0, -1], below: [0, 1], 'left of': [-1, 0], 'right of': [1, 0] }[place.beside];
             center = { x: center.x + out[0] * by, y: center.y + out[1] * by };
         }
         else if (place.beside) {
-            const gap = place.edgeGap === undefined ? TEXT_GAP : gapPixels(place.edgeGap, `${subject}: the text "${text.text}" edge-gap`, edge.line);
+            const gap = place.edgeGap === undefined ? TEXT_GAP : gapPixels(place.edgeGap, `${subject}: ${labelOf(text)} edge-gap`, edge.line);
             const clear = besideLine(whole, s, center, size, place.beside, gap);
             // `1/2 clear above edge`: that fraction of the move that clears it.
             const fraction = place.rise?.clear ?? 1;
@@ -7935,7 +7945,7 @@ function placeLineTexts(edge, route) {
             const value = even.side === 'start' ? start + half : even.side === 'end' ? start + length - half : start + length / 2;
             center = even.axis === 'x' ? { x: value, y: center.y } : { x: center.x, y: value };
         }
-        return {
+        placed.set(text, {
             text,
             center,
             angle,
@@ -7947,8 +7957,44 @@ function placeLineTexts(edge, route) {
             },
             // A stated distance, or less than the whole way clear, may leave it across its line on purpose.
             beside: place.beside !== undefined && place.rise?.distance === undefined && (place.rise?.clear ?? 1) >= 1,
-        };
+        });
     });
+    // Labels placed against labels, each after the one it names; the parser refused circles.
+    const placeAgainst = (text) => {
+        const known = placed.get(text);
+        if (known)
+            return known;
+        const by = text.place.byLabel;
+        const other = placeAgainst(edge.texts[by.index]);
+        const otherSize = turned(other.text.width, other.text.height, other.angle);
+        const rect = { x: other.center.x - otherSize.width / 2, y: other.center.y - otherSize.height / 2, ...otherSize };
+        const angle = angleOf(text, { x: 1, y: 0 });
+        const size = turned(text.width, text.height, angle);
+        // One unit from the other label, as a badge is: their patches clear each other.
+        const gap = gapPixels(text.place.gap ?? '1', `${subject}: ${labelOf(text)} gap:`, edge.line);
+        const center = byBox(by.side, rect, gap, size);
+        const pad = patchPadding(text, subject, edge.line);
+        const knockout = turned(text.width + pad.x * 2, text.height + pad.y * 2, angle);
+        const result = {
+            text,
+            center,
+            angle,
+            box: {
+                minX: center.x - knockout.width / 2,
+                minY: center.y - knockout.height / 2,
+                maxX: center.x + knockout.width / 2,
+                maxY: center.y + knockout.height / 2,
+            },
+            beside: false,
+        };
+        placed.set(text, result);
+        return result;
+    };
+    return edge.texts.map((text) => placed.get(text) ?? placeAgainst(text));
+}
+/** How a label is quoted in a message: `the text "sends"`, `icon mail`. */
+function labelOf(text) {
+    return text.iconName !== undefined ? `icon ${text.iconName}` : `the text "${text.text}"`;
 }
 /** For `2 above s1` and the rest: the text's middle, a gap off the box and centered on it the other way, as a box placed so would be. */
 function byBox(side, box, gap, size) {
@@ -13632,9 +13678,9 @@ function textOverlaps(layout, routes) {
         const route = routes.get(edge);
         for (const placed of placeLineTexts(edge, route)) {
             const box = boxOf(placed.box);
-            items.push({ box, text: placed, words: placed.text.text, line: edge.line });
+            items.push({ box, text: placed, words: placed.text.text, what: placed.text.iconName !== undefined ? `icon ${placed.text.iconName}` : `text "${placed.text.text}"`, line: edge.line });
             if (placed.beside && acrossLine(traceRoute(route), placed.box)) {
-                found.push(new Finding('text-overlap', `text "${placed.text.text}" is placed ${placed.text.place.beside} edge, and its line still runs through it — ` +
+                found.push(new Finding('text-overlap', `${labelOf(placed.text).replace(/^the /, '')} is placed ${placed.text.place.beside} edge, and its line still runs through it — ` +
                     'the part it landed on has no room beside it; try the other side, or place it along the line with at:', edge.line, naming(layout, { texts: [box], edges: [edge] })));
             }
         }
@@ -13653,7 +13699,7 @@ function textOverlaps(layout, routes) {
         for (const { edge, trace } of traces) {
             if ((own && edge.texts.includes(own)) || !acrossLine(trace, extent))
                 continue;
-            found.push(new Finding('text-overlap', `text "${item.words}" has the line ${edge.from.name} ${edge.arrow} ${edge.to.name} drawn through it — ` +
+            found.push(new Finding('text-overlap', `${item.what ?? `text "${item.words}"`} has the line ${edge.from.name} ${edge.arrow} ${edge.to.name} drawn through it — ` +
                 (own
                     ? 'a text breaks only its own line; place it clear of the other with at: or a side such as above edge'
                     : 'place it clear of the line, such as (below) or (above-left)'), item.line, naming(layout, { texts: [item.box], edges: [edge] })));
@@ -13696,7 +13742,7 @@ function textOverlaps(layout, routes) {
                 if (item.title || other.title)
                     continue;
                 const [earlier, later] = other.line <= item.line ? [other, item] : [item, other];
-                found.push(new Finding('text-overlap', `text "${later.words}" covers ${coveredPart(earlier.box, later.box)}text "${earlier.words}"; ${size(width, height)}`, later.line, naming(layout, { texts: [later.box, earlier.box] })));
+                found.push(new Finding('text-overlap', `${later.what ?? `text "${later.words}"`} covers ${coveredPart(earlier.box, later.box)}${earlier.what ?? `text "${earlier.words}"`}; ${size(width, height)}`, later.line, naming(layout, { texts: [later.box, earlier.box] })));
                 continue;
             }
             const [text, node] = item.words !== undefined ? [item, other] : [other, item];
@@ -13715,12 +13761,12 @@ function textOverlaps(layout, routes) {
                 // is the writer's to make room for.
                 const out = pokesOut(text.box, node.box);
                 if (out !== undefined) {
-                    found.push(new Finding('text-overlap', `text "${text.words}" runs out of node ${node.node.name} past its ${out.sides}, by ${out.by} — ` +
+                    found.push(new Finding('text-overlap', `${text.what ?? `text "${text.words}"`} runs out of node ${node.node.name} past its ${out.sides}, by ${out.by} — ` +
                         `give ${node.node.name} more padding:, or move the text`, text.line, naming(layout, { texts: [text.box], nodes: [node.node] })));
                 }
                 continue;
             }
-            found.push(new Finding('text-overlap', `text "${text.words}" covers ${coveredPart(node.box, text.box)}node ${node.node.name}; ${size(width, height)}`, text.line, naming(layout, { texts: [text.box], nodes: [node.node] })));
+            found.push(new Finding('text-overlap', `${text.what ?? `text "${text.words}"`} covers ${coveredPart(node.box, text.box)}node ${node.node.name}; ${size(width, height)}`, text.line, naming(layout, { texts: [text.box], nodes: [node.node] })));
         }
         active.push(item);
     }
@@ -15648,7 +15694,7 @@ function attrsOnly(tokens, start, line, subject) {
  */
 const EDGE_TEXT_LOOK = [...TEXT_KEYS.filter((key) => key !== 'at' && key !== 'align'), 'fill', 'padding'];
 /** Where a text on a line sits (design.org 7.3). */
-const EDGE_TEXT_PLACE = ['at', 'on', 'gap', 'edge-gap', 'reads'];
+const EDGE_TEXT_PLACE = ['at', 'on', 'gap', 'edge-gap', 'reads', 'name', 'badge'];
 const EDGE_TEXT_KEYS = [...EDGE_TEXT_LOOK, ...EDGE_TEXT_PLACE];
 /**
  * The bracket after one text on a line: `(at: start, above edge, gap: tight)`,
@@ -15657,12 +15703,14 @@ const EDGE_TEXT_KEYS = [...EDGE_TEXT_LOOK, ...EDGE_TEXT_PLACE];
  * by a box, or beside its line. Everything is checked here that the words
  * alone can settle; what needs the drawn line is checked when it is drawn.
  */
-function readEdgeTextBracket(tokens, start, subject, text, line) {
+function readEdgeTextBracket(tokens, start, subject, what, line) {
     const attrs = {};
     const place = {};
+    let name;
+    let badge;
     if (!follows(tokens, start, '('))
         return { attrs, place, next: start };
-    const about = `${subject}: the text "${text}"`;
+    const about = `${subject}: ${what}`;
     const plain = (token) => token && !token.quoted ? token.text.replace(/(.),$/, '$1') : undefined;
     const seen = new Set();
     // What each key in the bracket was given, so a repeat can name both values.
@@ -15734,6 +15782,15 @@ function readEdgeTextBracket(tokens, start, subject, text, line) {
             }
             else if (key === 'edge-gap') {
                 place.edgeGap = value;
+            }
+            else if (key === 'name') {
+                if (!/^[A-Za-z_][\w-]*$/.test(value)) {
+                    throw new SourceError(`${about}: "name: ${value}" — a name is one word of letters, digits, - and _, starting with a letter`, line);
+                }
+                name = value;
+            }
+            else if (key === 'badge') {
+                badge = value;
             }
             else if (key === 'reads') {
                 if (value !== 'up' && value !== 'down' && value !== 'along') {
@@ -15906,7 +15963,7 @@ function readEdgeTextBracket(tokens, start, subject, text, line) {
     if (place.edgeGap !== undefined && !place.beside) {
         throw new SourceError(`${about}: edge-gap: is the distance off the line for a text beside it, and it says no side — add \`right of edge\` or another`, line);
     }
-    return { attrs, place, next: i + 1 };
+    return { attrs, place, next: i + 1, ...(name !== undefined ? { name } : {}), ...(badge !== undefined ? { badge } : {}) };
 }
 /**
  * `text:` is how a *style* says something about the text of whatever wears it,
@@ -16422,6 +16479,75 @@ function looksLikeArrow(token) {
         return true;
     return /^[<|*o]*\|?-{1,}[>|*o]*$/.test(token.text) || /^-+$/.test(token.text);
 }
+/** How a line's label is quoted back: `the text "sends email"`, `icon mail`. */
+function labelWhat(label) {
+    return label.icon !== undefined ? `icon ${label.icon}` : `the text "${label.text}"`;
+}
+/**
+ * A line's labels placed against each other: `icon mail (left of sent)` names
+ * a text on the same line, which it is placed after and goes with. Its own
+ * place is the other label's, so it says nothing more about where along the
+ * line it sits, and labels placed against each other in a circle are refused.
+ */
+function settleLabels(labels, subject, line) {
+    const byName = new Map();
+    labels.forEach((label, index) => {
+        if (label.name === undefined)
+            return;
+        if (byName.has(label.name)) {
+            throw new SourceError(`${subject}: two labels are named ${label.name} — a name belongs to one thing`, line);
+        }
+        byName.set(label.name, index);
+    });
+    labels.forEach((label, index) => {
+        const place = label.place;
+        const about = `${subject}: ${labelWhat(label)}`;
+        const names = (target) => target.point === undefined && byName.has(target.name);
+        if (place.straight && names(place.straight.target)) {
+            throw new SourceError(`${about} is placed ${place.straight.written}, and ${place.straight.target.name} is a label on this line — ` +
+                `place it against the label with \`above\`, \`below\`, \`left of\` or \`right of\``, line);
+        }
+        for (const even of place.even ?? []) {
+            if (even.placement.targets.some(names)) {
+                throw new SourceError(`${about}: "${even.written}" names a label on this line — place it against the label with \`above\`, \`below\`, \`left of\` or \`right of\``, line);
+            }
+        }
+        if (place.by && names(place.by.target)) {
+            const target = place.by.target;
+            if (target.part !== undefined || target.fraction !== undefined) {
+                throw new SourceError(`${about} is placed ${place.by.written}, and a label on this line is placed against as a whole — write \`${place.by.side} ${target.name}\``, line);
+            }
+            const other = byName.get(target.name);
+            if (other === index)
+                throw new SourceError(`${about} is placed against itself (${place.by.written})`, line);
+            place.byLabel = { side: place.by.side, index: other, written: place.by.written };
+            delete place.by;
+        }
+        if (!place.byLabel)
+            return;
+        const also = place.at !== undefined ? `at: ${place.at}` :
+            place.on !== undefined ? `on: ${place.on}` :
+                place.longestLevel ? 'on: longest level' :
+                    place.straight ? place.straight.written :
+                        place.beside ? `${place.beside} edge` :
+                            place.onLine ? 'on the line' :
+                                place.even?.length ? place.even[0].written : undefined;
+        if (also !== undefined) {
+            throw new SourceError(`${about} is placed ${place.byLabel.written}, which says where it sits, and "${also}" says it again — ` +
+                'a label placed against another goes wherever that one goes; keep one', line);
+        }
+    });
+    // Placed against each other in a circle: none of them can go first.
+    labels.forEach((label, index) => {
+        const seen = new Set([index]);
+        for (let at = label.place.byLabel?.index; at !== undefined; at = labels[at].place.byLabel?.index) {
+            if (seen.has(at)) {
+                throw new SourceError(`${subject}: ${labelWhat(label)} and ${labelWhat(labels[label.place.byLabel.index])} are placed against each other in a circle — one of them has to be placed along the line`, line);
+            }
+            seen.add(at);
+        }
+    });
+}
 function parseEdgeEnds(head, line) {
     const left = requireName(head[1], 'edge', line);
     const arrow = readArrow(head, line);
@@ -16447,17 +16573,40 @@ function parseEdgeEnds(head, line) {
     const subject = `edge ${left} ${arrow.text} ${rightToken.text}`;
     // Several texts are written one after another, each with its own bracket,
     // so one text is written exactly as it always was (design.org 7.3).
+    // An icon is a label too, `icon mail (…)`, written among the texts.
     const texts = [];
-    while (head[at]?.quoted) {
-        const text = head[at].text;
-        const bracketed = follows(head, at + 1, '(');
-        const read = readEdgeTextBracket(head, at + 1, subject, text, line);
-        texts.push({ text, textAttrs: read.attrs, place: read.place });
+    const isIconLabel = (index) => head[index]?.quoted === false && head[index].text === 'icon' && head[index + 1] !== undefined && !head[index + 1].quoted &&
+        !isAttrKey(head[index + 1]) && head[index + 1].text !== '(';
+    while (head[at]?.quoted || isIconLabel(at)) {
+        const icon = head[at].quoted ? undefined : head[at + 1].text;
+        if (icon !== undefined)
+            clauseStarts?.add(head[at]);
+        const text = icon === undefined ? head[at].text : '';
+        const what = icon === undefined ? `the text "${text}"` : `icon ${icon}`;
+        const after = at + (icon === undefined ? 1 : 2);
+        const bracketed = follows(head, after, '(');
+        const read = readEdgeTextBracket(head, after, subject, what, line);
+        if (icon !== undefined && read.badge !== undefined) {
+            throw new SourceError(`${subject}: ${what} has badge: — a badge goes beside a text; for two icons, write each as its own label`, line);
+        }
+        texts.push({
+            text,
+            ...(icon !== undefined ? { icon } : {}),
+            ...(read.name !== undefined ? { name: read.name } : {}),
+            textAttrs: read.attrs,
+            place: read.place,
+        });
+        // `"sends email" (badge: mail)` is the text and an icon one unit right of it.
+        if (read.badge !== undefined) {
+            const index = texts.length - 1;
+            texts.push({ text: '', icon: read.badge, textAttrs: {}, place: { byLabel: { side: 'right of', index, written: `badge: ${read.badge}`, joined: true }, gap: '1' } });
+        }
         at = read.next;
         if (bracketed && follows(head, at, '(')) {
-            throw new SourceError(`${subject}: the text "${text}" has two brackets — everything about one text goes in one`, line);
+            throw new SourceError(`${subject}: ${what} has two brackets — everything about one label goes in one`, line);
         }
     }
+    settleLabels(texts, subject, line);
     // An edge is not placed, so its tail holds only attributes. The clauses that
     // once said what a line keeps clear of, `between c and d` and `below b`, are
     // gone: a line says the places it passes instead (design.org 6.4).
@@ -19350,7 +19499,7 @@ function letterColors(icon, theme) {
     return { fill, text };
 }
 /** One icon, fitted to a square of `side` at `x, y`. */
-function drawIcon(icon, x, y, side, theme) {
+function drawIcon(icon, x, y, side, theme, ink = theme.iconInk) {
     if ('letters' in icon) {
         const colors = letterColors(icon, theme);
         const r = side / 2;
@@ -19364,7 +19513,7 @@ function drawIcon(icon, x, y, side, theme) {
     // Its own viewBox fits it to the square, centered and in proportion.
     // `color` is set only when the drawing does not set it, so `currentColor`
     // means the theme's icon line unless the author said otherwise.
-    const color = /(^|\s)color=/.test(icon.attrs) ? '' : ` color="${theme.iconInk}"`;
+    const color = /(^|\s)color=/.test(icon.attrs) ? '' : ` color="${ink}"`;
     return [
         `  <svg x="${round(x)}" y="${round(y)}" width="${round(side)}" height="${round(side)}"${color} ${icon.attrs}>`,
         icon.inner,
@@ -19429,16 +19578,26 @@ function drawEdge(edge, route, theme, measurer, fontSize, markup) {
         // thing a text on a line is not.
         const pad = patchPadding(text, `edge ${edge.from.name} ${edge.arrow} ${edge.to.name}`, edge.line);
         const marker = `\u0000patch ${patches.length}`;
+        // A badge's patch reaches back to its text's, so the line doesn't show between them.
+        const reach = text.place.byLabel?.joined ? Math.max(0, (text.place.gap === undefined ? TEXT_GAP : gapPixels(text.place.gap, 'badge', edge.line)) - pad.x * 2) : 0;
         patches.push({
             marker,
-            rect: { x: center.x - width / 2 - pad.x, y: top - pad.y, width: width + pad.x * 2, height: height + pad.y * 2 },
+            rect: { x: center.x - width / 2 - pad.x - reach, y: top - pad.y, width: width + pad.x * 2 + reach, height: height + pad.y * 2 },
             center,
             ...(text.textAttrs['fill'] !== undefined ? { fill: text.textAttrs['fill'] } : {}),
         });
+        // A colored edge carries its meaning into its labels; an uncolored one
+        // leaves the words to read as ordinary text.
+        const labelColor = textColorOf(text.textAttrs, theme, lineOf(edge.appearance, theme, theme.text));
+        if (text.icon !== undefined) {
+            // An icon label: the picture in the label's color, unless the line and the label say none, in the icons' own ink.
+            const colored = text.textAttrs['color'] !== undefined || edge.appearance['line'] !== undefined;
+            rest.push(...(turn ? ['  <g' + turn + '>'] : []), marker, drawIcon(text.icon, center.x - width / 2, top, width, theme, colored ? labelColor : theme.iconInk), ...(turn ? ['  </g>'] : []));
+            ink = union(ink, placed.box);
+            continue;
+        }
         rest.push(...(turn ? ['  <g' + turn + '>'] : []), marker, sized(textBlock(text.lines, center.x - width / 2, top, measurer, text.size, { x: 0, y: 0, width, height }, {
-            // A colored edge carries its meaning into its text; an uncolored
-            // one leaves the words to read as ordinary text.
-            color: textColorOf(text.textAttrs, theme, lineOf(edge.appearance, theme, theme.text)),
+            color: labelColor,
             align: 'middle',
             ink: (run, own) => runInk(run, own, markup, theme),
         }), text.size, fontSize), ...(turn ? ['  </g>'] : []));
@@ -20573,7 +20732,7 @@ function resolve(doc, options = {}) {
     // edge claims room in the gap it crosses and so has to be in hand while the
     // gaps are being worked out. Nothing here reads geometry.
     const named = collectNamed(doc.statements, byName);
-    const edges = buildEdges(statements, byName, named, styles, defaults, measurer, fontSize);
+    const edges = buildEdges(statements, byName, named, styles, defaults, measurer, fontSize, icons);
     attachDescriptions(described.attached, byName, edges);
     const facts = new Map(nodes.map((node) => [node, factsFor(node, measurer, fontSize)]));
     const markTexts = measureMarkTexts(named, measurer, fontSize, styles);
@@ -21745,7 +21904,7 @@ function markAt(end, stmt, appearance, what) {
     const given = appearance[key];
     return given === undefined ? 'none' : check(given);
 }
-function buildEdges(statements, byName, named, styles, defaults, measurer, fontSize) {
+function buildEdges(statements, byName, named, styles, defaults, measurer, fontSize, icons = new Map()) {
     const edges = [];
     // A line's name is used before or after it is written, so every name is
     // known before any end is looked up. A name belongs to one thing.
@@ -21851,12 +22010,29 @@ function buildEdges(statements, byName, named, styles, defaults, measurer, fontS
         // A line with a link and no text was once refused, as too thin to click.
         // The render now gives it an unseen wider target along its path, and the
         // page selects a line by the same, so it is accepted.
-        const texts = stmt.texts.map(({ text, textAttrs: own, place }) => {
+        const texts = stmt.texts.map(({ text, icon, name, textAttrs: own, place }) => {
             const textAttrs = { ...bracketOf('text', appearance), ...own };
             const size = fontSizeFor('edge', textAttrs, fontSize, stmt.line);
+            if (icon !== undefined) {
+                // An icon label is two lines of text tall at the size a text on this line has, as a badge is.
+                const side = ICON_LINES * measurer.lineHeight(size);
+                return {
+                    text: '',
+                    icon: iconNamed(icon, stmt.line, icons),
+                    iconName: icon,
+                    ...(name !== undefined ? { name } : {}),
+                    lines: [],
+                    textAttrs,
+                    place,
+                    size,
+                    width: side,
+                    height: side,
+                };
+            }
             const lines = linesFor(text, textAttrs, `edge ${what}`, stmt.line, { styles, fontSize, base: size });
             return {
                 text,
+                ...(name !== undefined ? { name } : {}),
                 lines,
                 textAttrs,
                 place,
@@ -22690,7 +22866,8 @@ const OPENING = new Set(['keyword', 'head']);
 /** The kind of clause a run of tokens is. */
 function kindOf(run) {
     const first = run[0].token;
-    if (first.quoted)
+    // An icon on a line is a label, as a quoted text is.
+    if (first.quoted || first.text === 'icon')
         return 'text';
     if (isAttrKey(first))
         return first.text.slice(0, -1);
@@ -22816,8 +22993,10 @@ function statementCells(all, keywordCount, starts, settings) {
         else
             result.push({ text: joinTokens(head), kind: 'head' });
     }
-    for (const run of runs)
-        result.push({ text: joinTokens(run), kind: kindOf(run), ...(run[0].token.quoted ? { quoted: true } : {}) });
+    for (const run of runs) {
+        const label = run[0].token.quoted || (!run[0].token.quoted && run[0].token.text === 'icon');
+        result.push({ text: joinTokens(run), kind: kindOf(run), ...(label ? { quoted: true } : {}) });
+    }
     return result;
 }
 /** The cells of a continued line in a kept statement: no keyword, no head. */

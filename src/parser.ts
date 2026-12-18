@@ -1085,7 +1085,7 @@ function attrsOnly(tokens: Token[], start: number, line: number, subject: string
  */
 const EDGE_TEXT_LOOK = [...TEXT_KEYS.filter((key) => key !== 'at' && key !== 'align'), 'fill', 'padding'];
 /** Where a text on a line sits (design.org 7.3). */
-const EDGE_TEXT_PLACE = ['at', 'on', 'gap', 'edge-gap', 'reads'] as const;
+const EDGE_TEXT_PLACE = ['at', 'on', 'gap', 'edge-gap', 'reads', 'name', 'badge'] as const;
 const EDGE_TEXT_KEYS = [...EDGE_TEXT_LOOK, ...EDGE_TEXT_PLACE];
 
 /**
@@ -1099,13 +1099,15 @@ function readEdgeTextBracket(
   tokens: Token[],
   start: number,
   subject: string,
-  text: string,
+  what: string,
   line: number,
-): { attrs: Attrs; place: EdgeTextPlace; next: number } {
+): { attrs: Attrs; place: EdgeTextPlace; next: number; name?: string; badge?: string } {
   const attrs: Attrs = {};
   const place: EdgeTextPlace = {};
+  let name: string | undefined;
+  let badge: string | undefined;
   if (!follows(tokens, start, '(')) return { attrs, place, next: start };
-  const about = `${subject}: the text "${text}"`;
+  const about = `${subject}: ${what}`;
   const plain = (token: Token | undefined): string | undefined =>
     token && !token.quoted ? token.text.replace(/(.),$/, '$1') : undefined;
   const seen = new Set<string>();
@@ -1173,6 +1175,13 @@ function readEdgeTextBracket(
         place.gap = value;
       } else if (key === 'edge-gap') {
         place.edgeGap = value;
+      } else if (key === 'name') {
+        if (!/^[A-Za-z_][\w-]*$/.test(value)) {
+          throw new SourceError(`${about}: "name: ${value}" — a name is one word of letters, digits, - and _, starting with a letter`, line);
+        }
+        name = value;
+      } else if (key === 'badge') {
+        badge = value;
       } else if (key === 'reads') {
         if (value !== 'up' && value !== 'down' && value !== 'along') {
           throw new SourceError(`${about}: "reads: ${value}" — a text reads up, down or along`, line);
@@ -1356,7 +1365,7 @@ function readEdgeTextBracket(
   if (place.edgeGap !== undefined && !place.beside) {
     throw new SourceError(`${about}: edge-gap: is the distance off the line for a text beside it, and it says no side — add \`right of edge\` or another`, line);
   }
-  return { attrs, place, next: i + 1 };
+  return { attrs, place, next: i + 1, ...(name !== undefined ? { name } : {}), ...(badge !== undefined ? { badge } : {}) };
 }
 
 /**
@@ -1914,6 +1923,81 @@ export function looksLikeArrow(token: Token): boolean {
   return /^[<|*o]*\|?-{1,}[>|*o]*$/.test(token.text) || /^-+$/.test(token.text);
 }
 
+/** How a line's label is quoted back: `the text "sends email"`, `icon mail`. */
+export function labelWhat(label: { text: string; icon?: string | undefined }): string {
+  return label.icon !== undefined ? `icon ${label.icon}` : `the text "${label.text}"`;
+}
+
+/**
+ * A line's labels placed against each other: `icon mail (left of sent)` names
+ * a text on the same line, which it is placed after and goes with. Its own
+ * place is the other label's, so it says nothing more about where along the
+ * line it sits, and labels placed against each other in a circle are refused.
+ */
+function settleLabels(labels: EdgeTextStmt[], subject: string, line: number): void {
+  const byName = new Map<string, number>();
+  labels.forEach((label, index) => {
+    if (label.name === undefined) return;
+    if (byName.has(label.name)) {
+      throw new SourceError(`${subject}: two labels are named ${label.name} — a name belongs to one thing`, line);
+    }
+    byName.set(label.name, index);
+  });
+  labels.forEach((label, index) => {
+    const place = label.place;
+    const about = `${subject}: ${labelWhat(label)}`;
+    const names = (target: PlacementTarget) => target.point === undefined && byName.has(target.name);
+    if (place.straight && names(place.straight.target)) {
+      throw new SourceError(
+        `${about} is placed ${place.straight.written}, and ${place.straight.target.name} is a label on this line — ` +
+          `place it against the label with \`above\`, \`below\`, \`left of\` or \`right of\``,
+        line,
+      );
+    }
+    for (const even of place.even ?? []) {
+      if (even.placement.targets.some(names)) {
+        throw new SourceError(`${about}: "${even.written}" names a label on this line — place it against the label with \`above\`, \`below\`, \`left of\` or \`right of\``, line);
+      }
+    }
+    if (place.by && names(place.by.target)) {
+      const target = place.by.target;
+      if (target.part !== undefined || target.fraction !== undefined) {
+        throw new SourceError(`${about} is placed ${place.by.written}, and a label on this line is placed against as a whole — write \`${place.by.side} ${target.name}\``, line);
+      }
+      const other = byName.get(target.name)!;
+      if (other === index) throw new SourceError(`${about} is placed against itself (${place.by.written})`, line);
+      place.byLabel = { side: place.by.side, index: other, written: place.by.written };
+      delete place.by;
+    }
+    if (!place.byLabel) return;
+    const also =
+      place.at !== undefined ? `at: ${place.at}` :
+      place.on !== undefined ? `on: ${place.on}` :
+      place.longestLevel ? 'on: longest level' :
+      place.straight ? place.straight.written :
+      place.beside ? `${place.beside} edge` :
+      place.onLine ? 'on the line' :
+      place.even?.length ? place.even[0]!.written : undefined;
+    if (also !== undefined) {
+      throw new SourceError(
+        `${about} is placed ${place.byLabel.written}, which says where it sits, and "${also}" says it again — ` +
+          'a label placed against another goes wherever that one goes; keep one',
+        line,
+      );
+    }
+  });
+  // Placed against each other in a circle: none of them can go first.
+  labels.forEach((label, index) => {
+    const seen = new Set<number>([index]);
+    for (let at = label.place.byLabel?.index; at !== undefined; at = labels[at]!.place.byLabel?.index) {
+      if (seen.has(at)) {
+        throw new SourceError(`${subject}: ${labelWhat(label)} and ${labelWhat(labels[label.place.byLabel!.index]!)} are placed against each other in a circle — one of them has to be placed along the line`, line);
+      }
+      seen.add(at);
+    }
+  });
+}
+
 function parseEdgeEnds(head: Token[], line: number): EdgeStmt {
   const left = requireName(head[1], 'edge', line);
   const arrow = readArrow(head, line);
@@ -1945,17 +2029,40 @@ function parseEdgeEnds(head: Token[], line: number): EdgeStmt {
   const subject = `edge ${left} ${arrow.text} ${rightToken.text}`;
   // Several texts are written one after another, each with its own bracket,
   // so one text is written exactly as it always was (design.org 7.3).
+  // An icon is a label too, `icon mail (…)`, written among the texts.
   const texts: EdgeTextStmt[] = [];
-  while (head[at]?.quoted) {
-    const text = head[at]!.text;
-    const bracketed = follows(head, at + 1, '(');
-    const read = readEdgeTextBracket(head, at + 1, subject, text, line);
-    texts.push({ text, textAttrs: read.attrs, place: read.place });
+  const isIconLabel = (index: number): boolean =>
+    head[index]?.quoted === false && head[index]!.text === 'icon' && head[index + 1] !== undefined && !head[index + 1]!.quoted &&
+    !isAttrKey(head[index + 1]!) && head[index + 1]!.text !== '(';
+  while (head[at]?.quoted || isIconLabel(at)) {
+    const icon = head[at]!.quoted ? undefined : head[at + 1]!.text;
+    if (icon !== undefined) clauseStarts?.add(head[at]!);
+    const text = icon === undefined ? head[at]!.text : '';
+    const what = icon === undefined ? `the text "${text}"` : `icon ${icon}`;
+    const after = at + (icon === undefined ? 1 : 2);
+    const bracketed = follows(head, after, '(');
+    const read = readEdgeTextBracket(head, after, subject, what, line);
+    if (icon !== undefined && read.badge !== undefined) {
+      throw new SourceError(`${subject}: ${what} has badge: — a badge goes beside a text; for two icons, write each as its own label`, line);
+    }
+    texts.push({
+      text,
+      ...(icon !== undefined ? { icon } : {}),
+      ...(read.name !== undefined ? { name: read.name } : {}),
+      textAttrs: read.attrs,
+      place: read.place,
+    });
+    // `"sends email" (badge: mail)` is the text and an icon one unit right of it.
+    if (read.badge !== undefined) {
+      const index = texts.length - 1;
+      texts.push({ text: '', icon: read.badge, textAttrs: {}, place: { byLabel: { side: 'right of', index, written: `badge: ${read.badge}`, joined: true }, gap: '1' } });
+    }
     at = read.next;
     if (bracketed && follows(head, at, '(')) {
-      throw new SourceError(`${subject}: the text "${text}" has two brackets — everything about one text goes in one`, line);
+      throw new SourceError(`${subject}: ${what} has two brackets — everything about one label goes in one`, line);
     }
   }
+  settleLabels(texts, subject, line);
 
   // An edge is not placed, so its tail holds only attributes. The clauses that
   // once said what a line keeps clear of, `between c and d` and `below b`, are

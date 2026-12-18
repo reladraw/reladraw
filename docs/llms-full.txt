@@ -1361,6 +1361,34 @@ node b  right of a (gap: 16)
 edge a -> b  "beside" (above edge, fill: none)  "boxed" (at: 3/4, fill: theme-fill, padding: 0.5)
 ```
 
+### Icons on a line
+
+An icon is a label too: `icon mail`, written among the texts, with a bracket taking every placement a text's does. With nothing said it sits at the middle of the line, and the line is broken behind it. It is two lines of text tall at the size a text on the line would be, and takes the line's color when the line or its bracket states one.
+
+```
+node api "API"
+node mailer "Mailer"  right of api (gap: 16)
+edge api -> mailer  icon mail (at: 1/4, above edge)  "queued" (at: 3/4)
+```
+
+A text may be named in its bracket, `(name: sent)`, and another label on the same line placed against it with `above`, `below`, `left of` or `right of`. It goes wherever that text goes, and takes no share of the spread along the line. `gap:` is the distance from the text, one unit by default.
+
+```
+node api "API"
+node user "User"  right of api (gap: 24)
+edge api -> user  "sends email" (name: sent)  icon mail (left of sent)
+```
+
+`badge:` is the short way to put an icon right of a text, one unit away, the two placed as one unit as a box's badge is:
+
+```
+node api "API"
+node user "User"  right of api (gap: 16)
+edge api -> user  "sends email" (badge: mail)
+```
+
+A label placed against another that also says where along the line it sits is refused, as are two labels with one name, labels placed against each other in a circle, and a badge on an icon.
+
 **A text never moves anything.** The line is drawn first and each text is measured on it. Texts that overlap are drawn and reported as `text-overlap`. A line's text takes the line's color unless its bracket says otherwise. `align:` in a line text's bracket is refused, pointing to the placement words.
 
 ## Guides
@@ -1891,6 +1919,7 @@ Pre-1.0, so the minor number is where a breaking change goes. Every removal is r
 
 **Unreleased**
 
+- **Icons on a line.** `icon mail` is a label on a line, written among its texts and placed as a text is: `edge api -> mailer  icon mail (at: 1/4, above edge)`. A text may be named, `(name: sent)`, and a label placed against it, `icon mail (left of sent)`. `"sends email" (badge: mail)` puts an icon right of a text. See [Icons on a line](#icons-on-a-line).
 - One child of a laid-out container may be placed against a box outside it, as in `node svc.parse "parse"  right of api` in a `layout: column`. That places the whole container, and the layout arranges the other children around it. It used to be refused, and the message blamed the container for saying nothing about where it goes.
 
 **0.38.0**

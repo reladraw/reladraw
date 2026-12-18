@@ -198,6 +198,12 @@ export interface DepthStatement {
 /** One text on a line, measured, with what its bracket says about where it sits. */
 export interface LayoutEdgeText {
   text: string;
+  /** An icon label's picture; its `width` and `height` are the picture's square. */
+  icon?: Icon;
+  /** The icon's name as written, for messages. */
+  iconName?: string;
+  /** `(name: sent)`. */
+  name?: string;
   /** The text split into the lines that will be drawn, each as its runs. */
   lines: Line[];
   /** Its bracket's look, with a style's `text: (…)` underneath. */

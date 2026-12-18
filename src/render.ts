@@ -21,7 +21,8 @@ import { monospaceMeasurer, type Measurer } from './measure.js';
 import { joinedToText, outlineStated, type DepthStatement, type Layout, type LayoutEdge, type LayoutMark, type LayoutNode, type LineLook } from './model.js';
 import { DARK_THEME, THEMES, overlapFill, regionTint, textOnFill, themeColor, type Theme } from './themes.js';
 import { crossingPoints, planLines, traceRoute, visibleRuns, type Point, type Route } from './lines.js';
-import { patchPadding, placeLineTexts } from './linetexts.js';
+import { patchPadding, placeLineTexts, TEXT_GAP } from './linetexts.js';
+import { gapPixels } from './place.js';
 import { plain, sameFace, type Face, type Line, type Run } from './text.js';
 import { linkLabel, linksOf, type Link } from './links.js';
 import { markdownPlain } from './markdown.js';
@@ -1027,7 +1028,7 @@ export function letterColors(icon: LetterIcon, theme: Theme): { fill: string; te
 }
 
 /** One icon, fitted to a square of `side` at `x, y`. */
-function drawIcon(icon: Icon, x: number, y: number, side: number, theme: Theme): string {
+function drawIcon(icon: Icon, x: number, y: number, side: number, theme: Theme, ink: string = theme.iconInk): string {
   if ('letters' in icon) {
     const colors = letterColors(icon, theme);
     const r = side / 2;
@@ -1041,7 +1042,7 @@ function drawIcon(icon: Icon, x: number, y: number, side: number, theme: Theme):
   // Its own viewBox fits it to the square, centered and in proportion.
   // `color` is set only when the drawing does not set it, so `currentColor`
   // means the theme's icon line unless the author said otherwise.
-  const color = /(^|\s)color=/.test(icon.attrs) ? '' : ` color="${theme.iconInk}"`;
+  const color = /(^|\s)color=/.test(icon.attrs) ? '' : ` color="${ink}"`;
   return [
     `  <svg x="${round(x)}" y="${round(y)}" width="${round(side)}" height="${round(side)}"${color} ${icon.attrs}>`,
     icon.inner,
@@ -1151,12 +1152,29 @@ function drawEdge(
     // thing a text on a line is not.
     const pad = patchPadding(text, `edge ${edge.from.name} ${edge.arrow} ${edge.to.name}`, edge.line);
     const marker = `\u0000patch ${patches.length}`;
+    // A badge's patch reaches back to its text's, so the line doesn't show between them.
+    const reach = text.place.byLabel?.joined ? Math.max(0, (text.place.gap === undefined ? TEXT_GAP : gapPixels(text.place.gap, 'badge', edge.line)) - pad.x * 2) : 0;
     patches.push({
       marker,
-      rect: { x: center.x - width / 2 - pad.x, y: top - pad.y, width: width + pad.x * 2, height: height + pad.y * 2 },
+      rect: { x: center.x - width / 2 - pad.x - reach, y: top - pad.y, width: width + pad.x * 2 + reach, height: height + pad.y * 2 },
       center,
       ...(text.textAttrs['fill'] !== undefined ? { fill: text.textAttrs['fill'] } : {}),
     });
+    // A colored edge carries its meaning into its labels; an uncolored one
+    // leaves the words to read as ordinary text.
+    const labelColor = textColorOf(text.textAttrs, theme, lineOf(edge.appearance, theme, theme.text));
+    if (text.icon !== undefined) {
+      // An icon label: the picture in the label's color, unless the line and the label say none, in the icons' own ink.
+      const colored = text.textAttrs['color'] !== undefined || edge.appearance['line'] !== undefined;
+      rest.push(
+        ...(turn ? ['  <g' + turn + '>'] : []),
+        marker,
+        drawIcon(text.icon, center.x - width / 2, top, width, theme, colored ? labelColor : theme.iconInk),
+        ...(turn ? ['  </g>'] : []),
+      );
+      ink = union(ink, placed.box);
+      continue;
+    }
     rest.push(
       ...(turn ? ['  <g' + turn + '>'] : []),
       marker,
@@ -1164,9 +1182,7 @@ function drawEdge(
         textBlock(text.lines, center.x - width / 2, top, measurer, text.size,
           { x: 0, y: 0, width, height },
           {
-            // A colored edge carries its meaning into its text; an uncolored
-            // one leaves the words to read as ordinary text.
-            color: textColorOf(text.textAttrs, theme, lineOf(edge.appearance, theme, theme.text)),
+            color: labelColor,
             align: 'middle',
             ink: (run, own) => runInk(run, own, markup, theme),
           },

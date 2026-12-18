@@ -663,11 +663,22 @@ export interface EdgeTextPlace {
   edgeGap?: string;
   /** `reads: up`, `down` or `along`. */
   reads?: 'up' | 'down' | 'along';
+  /**
+   * `left of sent`: placed against another label on the same line, by its
+   * index in the line's labels. It is placed after that one and goes with it.
+   * `joined` for a badge: the text and the icon are placed as one unit.
+   */
+  byLabel?: { side: TextSide; index: number; written: string; joined?: boolean };
 }
 
-/** One text on a line: what it says, how it looks, where it sits. */
+/** One label on a line, a text or an icon: what it says, how it looks, where it sits. */
 export interface EdgeTextStmt {
+  /** The words; empty for an icon. */
   text: string;
+  /** `icon mail`: the label is this picture, not words. */
+  icon?: string;
+  /** `(name: sent)`: what other statements call it. */
+  name?: string;
   /** `color:`, `size:`, `wrap:` from its bracket. */
   textAttrs: Attrs;
   place: EdgeTextPlace;

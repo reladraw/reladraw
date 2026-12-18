@@ -67,7 +67,8 @@ const OPENING = new Set(['keyword', 'head']);
 /** The kind of clause a run of tokens is. */
 function kindOf(run: { token: Token }[]): string {
   const first = run[0]!.token;
-  if (first.quoted) return 'text';
+  // An icon on a line is a label, as a quoted text is.
+  if (first.quoted || first.text === 'icon') return 'text';
   if (isAttrKey(first)) return first.text.slice(0, -1);
   return 'placement';
 }
@@ -213,7 +214,10 @@ function statementCells(
     if (all[0]!.token.text === 'edge' && settings['edge-name-and-ends'] === 'own-columns') result.push(...edgeHeadCells(head));
     else result.push({ text: joinTokens(head), kind: 'head' });
   }
-  for (const run of runs) result.push({ text: joinTokens(run), kind: kindOf(run), ...(run[0]!.token.quoted ? { quoted: true } : {}) });
+  for (const run of runs) {
+    const label = run[0]!.token.quoted || (!run[0]!.token.quoted && run[0]!.token.text === 'icon');
+    result.push({ text: joinTokens(run), kind: kindOf(run), ...(label ? { quoted: true } : {}) });
+  }
   return result;
 }
 

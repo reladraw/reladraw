@@ -11,7 +11,7 @@ import { isWithin, joinedToText, type Layout, type LayoutEdge, type LayoutNode }
 import { ARROW_MARKER_WIDTH, LINE_WIDTH, UNIT, arrowLength } from './constants.js';
 import { centerOf, crossingPoints, describeEdge, faceOfNode, planSides, traceRoute, traceVisible, type Face, type Point, type Route, type SideEnds } from './lines.js';
 import { clearOf, insideOutline,sizeFor } from './outline.js';
-import { placeLineTexts, type PlacedText } from './linetexts.js';
+import { labelOf, placeLineTexts, type PlacedText } from './linetexts.js';
 import { editDistance } from './icons.js';
 
 /**
@@ -722,7 +722,7 @@ function textOverflows(layout: Layout): Finding[] {
  */
 function textOverlaps(layout: Layout, routes: Map<LayoutEdge, Route>): Finding[] {
   // `words` is any text's content: a line's, or a point's or region's (design.org 7.4).
-  type Item = { box: Box; text?: PlacedText; words?: string; node?: LayoutNode; title?: LayoutNode; line: number };
+  type Item = { box: Box; text?: PlacedText; words?: string; what?: string; node?: LayoutNode; title?: LayoutNode; line: number };
   const items: Item[] = [];
   const found: Finding[] = [];
   for (const edge of layout.edges) {
@@ -730,12 +730,12 @@ function textOverlaps(layout: Layout, routes: Map<LayoutEdge, Route>): Finding[]
     const route = routes.get(edge)!;
     for (const placed of placeLineTexts(edge, route)) {
       const box = boxOf(placed.box);
-      items.push({ box, text: placed, words: placed.text.text, line: edge.line });
+      items.push({ box, text: placed, words: placed.text.text, what: placed.text.iconName !== undefined ? `icon ${placed.text.iconName}` : `text "${placed.text.text}"`, line: edge.line });
       if (placed.beside && acrossLine(traceRoute(route), placed.box)) {
         found.push(
           new Finding(
             'text-overlap',
-            `text "${placed.text.text}" is placed ${placed.text.place.beside} edge, and its line still runs through it — ` +
+            `${labelOf(placed.text).replace(/^the /, '')} is placed ${placed.text.place.beside} edge, and its line still runs through it — ` +
               'the part it landed on has no room beside it; try the other side, or place it along the line with at:',
             edge.line,
             naming(layout, { texts: [box], edges: [edge] }),
@@ -759,7 +759,7 @@ function textOverlaps(layout: Layout, routes: Map<LayoutEdge, Route>): Finding[]
       found.push(
         new Finding(
           'text-overlap',
-          `text "${item.words}" has the line ${edge.from.name} ${edge.arrow} ${edge.to.name} drawn through it — ` +
+          `${item.what ?? `text "${item.words}"`} has the line ${edge.from.name} ${edge.arrow} ${edge.to.name} drawn through it — ` +
             (own
               ? 'a text breaks only its own line; place it clear of the other with at: or a side such as above edge'
               : 'place it clear of the line, such as (below) or (above-left)'),
@@ -805,7 +805,7 @@ function textOverlaps(layout: Layout, routes: Map<LayoutEdge, Route>): Finding[]
         found.push(
           new Finding(
             'text-overlap',
-            `text "${later.words}" covers ${coveredPart(earlier.box, later.box)}text "${earlier.words}"; ${size(width, height)}`,
+            `${later.what ?? `text "${later.words}"`} covers ${coveredPart(earlier.box, later.box)}${earlier.what ?? `text "${earlier.words}"`}; ${size(width, height)}`,
             later.line,
             naming(layout, { texts: [later.box, earlier.box] }),
           ),
@@ -836,7 +836,7 @@ function textOverlaps(layout: Layout, routes: Map<LayoutEdge, Route>): Finding[]
           found.push(
             new Finding(
               'text-overlap',
-              `text "${text.words}" runs out of node ${node.node!.name} past its ${out.sides}, by ${out.by} — ` +
+              `${text.what ?? `text "${text.words}"`} runs out of node ${node.node!.name} past its ${out.sides}, by ${out.by} — ` +
                 `give ${node.node!.name} more padding:, or move the text`,
               text.line,
               naming(layout, { texts: [text.box], nodes: [node.node!] }),
@@ -848,7 +848,7 @@ function textOverlaps(layout: Layout, routes: Map<LayoutEdge, Route>): Finding[]
       found.push(
         new Finding(
           'text-overlap',
-          `text "${text.words}" covers ${coveredPart(node.box, text.box)}node ${node.node!.name}; ${size(width, height)}`,
+          `${text.what ?? `text "${text.words}"`} covers ${coveredPart(node.box, text.box)}node ${node.node!.name}; ${size(width, height)}`,
           text.line,
           naming(layout, { texts: [text.box], nodes: [node.node!] }),
         ),
