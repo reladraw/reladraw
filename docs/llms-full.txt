@@ -778,7 +778,7 @@ A container placed by its own statement can't also be placed by a child against 
 
 ### By a stated layout
 
-`layout: column` puts every child in a column, in written order, and `layout: row` in a row. A child of a laid-out container never places itself; that is refused.
+`layout: column` puts every child in a column, in written order, and `layout: row` in a row.
 
 ```
 node svc "Ingestion and enrichment pipeline"  layout: column (widths: match)
@@ -786,6 +786,18 @@ node svc.read  "read"
 node svc.parse "parse and validate"
 node svc.store "store"
 ```
+
+One child of a laid-out container may be placed against a box outside it. That places the whole container, and the layout arranges the rest around that child. Here `svc` goes wherever it must for `parse` to sit right of `api`, with `read` above it and `store` below:
+
+```
+node api "API"
+node svc "Ingestion"  layout: column
+node svc.read  "read"
+node svc.parse "parse and validate"  right of api
+node svc.store "store"
+```
+
+A second placed child, a child placed against a sibling, and a child placed while the container places itself are each refused.
 
 The layout's bracket takes:
 
@@ -1876,6 +1888,10 @@ Designed and absent from the code.
 ## Changelog
 
 Pre-1.0, so the minor number is where a breaking change goes. Every removal is refused by name with the replacement quoted, rather than dropped in silence: an older file stops with an error saying what to write instead.
+
+**Unreleased**
+
+- One child of a laid-out container may be placed against a box outside it, as in `node svc.parse "parse"  right of api` in a `layout: column`. That places the whole container, and the layout arranges the other children around it. It used to be refused, and the message blamed the container for saying nothing about where it goes.
 
 **0.38.0**
 
