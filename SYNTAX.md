@@ -1,4 +1,4 @@
-# Syntax reference — 0.38.0
+# Syntax reference — 0.39.0
 
 What the language accepts. The changelog at the end lists what changed in each published version; 0.17.0's changes are large, and its entry has a table of every old spelling and what to write instead.
 
@@ -1660,7 +1660,7 @@ Designed and absent from the code.
 
 Pre-1.0, so the minor number is where a breaking change goes. Every removal is refused by name with the replacement quoted, rather than dropped in silence: an older file stops with an error saying what to write instead.
 
-**Unreleased**
+**0.39.0**
 
 - **A box may be placed against a line**: `node clock  icon: clock  on req at 1/4`, `above req end`, `above req text`, or against a line's named text, `below sent`. A named point may be on a line, `point mid  req at 1/2`. A box on a line hides the line under it. See [Points on a line](#points-on-a-line).
 - **Icons on a line.** `icon mail` is a label on a line, written among its texts and placed as a text is: `edge api -> mailer  icon mail (at: 1/4, above edge)`. A text may be named, `(name: sent)`, and a label placed against it, `icon mail (left of sent)`. `"sends email" (badge: mail)` puts an icon right of a text. See [Icons on a line](#icons-on-a-line).
