@@ -1010,6 +1010,22 @@ function isWithin(node, ancestor) {
             return true;
     return false;
 }
+/**
+ * Whether a box is placed `on` a point of this line or one of its texts
+ * (design.org 4.6): it hides the line under it, and that overlap is stated.
+ */
+function sitsOnLine(node, edge) {
+    const names = new Set();
+    if (edge.name !== undefined)
+        names.add(edge.name);
+    for (const entry of edge.via ?? [])
+        if (entry.leg)
+            names.add(entry.leg.name);
+    for (const text of edge.texts)
+        if (text.name !== undefined)
+            names.add(text.name);
+    return node.placements.some((placement) => placement.kind === 'on' && placement.targets.some((target) => target.point === undefined && names.has(target.name)));
+}
 
 // ---- ast.js ----
 /**
@@ -1273,6 +1289,8 @@ function listTargets(targets) {
 function nameTarget(target) {
     if (target.point)
         return describePoint(target.point);
+    if (target.along)
+        return `${target.name} ${target.along.written}`;
     if (target.fraction?.first)
         return `${target.fraction.written} ${target.name}`;
     const named = target.part === undefined ? target.name : `${target.name} ${target.part}`;
@@ -3092,6 +3110,12 @@ class Placer {
         this.regionTexts = regionTexts;
     }
     /**
+     * Where a point on a line or a line's text is on the page (design.org 4.6),
+     * or undefined when the target names no line. Set by the resolver, which
+     * draws the lines those boxes need once the boxes the lines need are placed.
+     */
+    lineThings;
+    /**
      * Where each named point and region is on the page. A point names one spot,
      * so one that works out to a stretch (a side, a whole box) is refused.
      */
@@ -3262,7 +3286,9 @@ class Placer {
             for (const { placement } of this.statements(child, axis)) {
                 const outside = placement.targets.flatMap((target) => this.boxesNamed(target, [])).some((name) => {
                     const named = this.byName.get(name);
-                    return named !== undefined && named !== node && !isWithin(named, node);
+                    if (named === undefined)
+                        return this.lineThings !== undefined;
+                    return named !== node && !isWithin(named, node);
                 });
                 if (!outside)
                     continue;
@@ -3360,7 +3386,10 @@ class Placer {
         const names = placements.flatMap((placement) => placement.targets.flatMap((target) => this.boxesNamed(target, [])));
         return names.length > 0 && names.every((name) => {
             const named = this.byName.get(name);
-            return named !== undefined && named !== of && !isWithin(named, of);
+            // A line, or a point or text on one, is outside every box.
+            if (named === undefined)
+                return this.lineThings !== undefined && !this.named.has(name);
+            return named !== of && !isWithin(named, of);
         });
     }
     /** The boxes a target is worked out from: the box it names, or those a point or region it names is worked out from. */
@@ -3376,6 +3405,9 @@ class Placer {
         if (this.byName.has(target.name))
             return [target.name];
         const defined = this.named.get(target.name);
+        // A line, or a point or text on one: named as it is, outside every box.
+        if (!defined && this.lineThings !== undefined)
+            return [target.name];
         if (!defined || seen.includes(target.name))
             return [];
         const further = [...seen, target.name];
@@ -3890,6 +3922,22 @@ class Placer {
     extentOf(node, target, axis, placement) {
         if (target.point)
             return this.pointExtent(node, target.point, axis, placement);
+        if (target.along && (this.byName.has(target.name) || this.named.has(target.name))) {
+            throw new SourceError(`"${node.name}" is placed against "${nameTarget(target)}", and ${target.name} is a ${this.byName.has(target.name) ? 'box' : this.named.get(target.name).kind}, not a line — ` +
+                `"${target.along.written}" is a point along a named line`, placement.line);
+        }
+        if (!this.byName.has(target.name) && !this.named.has(target.name)) {
+            const rect = this.lineThings?.(target, node.name, placement.line);
+            if (rect) {
+                // On the page; a box inside a container measures it from its frame.
+                const page = axis === 'x' ? { start: rect.x, size: rect.width } : { start: rect.y, size: rect.height };
+                const whole = node.parent ? { start: page.start - this.originFor(node.parent, axis), size: page.size } : page;
+                return target.part === undefined || target.part === 'text' ? whole : narrow(whole, target.part, axis);
+            }
+            if (target.along) {
+                throw new SourceError(`"${node.name}" is placed against "${nameTarget(target)}", and ${target.name} is not a named line`, placement.line);
+            }
+        }
         const defined = this.byName.has(target.name) ? undefined : this.named.get(target.name);
         if (defined) {
             const whole = this.namedExtent(node, defined, axis, placement);
@@ -5220,7 +5268,9 @@ class Placer {
             const placement = child.placements[0];
             const inside = child.placements.find((each) => each.targets.flatMap((target) => this.boxesNamed(target, [])).some((name) => {
                 const named = this.byName.get(name);
-                return named === undefined || named === parent || isWithin(named, parent);
+                if (named === undefined)
+                    return this.lineThings === undefined;
+                return named === parent || isWithin(named, parent);
             }));
             if (inside) {
                 throw new SourceError(`"${child.name}" is placed against something inside "${parent.name}" ("${describePlacement(inside)}"), ` +
@@ -13125,7 +13175,7 @@ function edgeNodeOverlaps(layout, routes) {
             continue;
         const trace = traceRoute(routes.get(edge));
         for (const node of grid.near(trace)) {
-            if (holdsEnd(node, edge))
+            if (holdsEnd(node, edge) || sitsOnLine(node, edge))
                 continue;
             const inner = { x: node.x + 1, y: node.y + 1, width: node.width - 2, height: node.height - 2 };
             const face = faceOfNode(node);
@@ -17967,7 +18017,9 @@ function opensMeasuredPlacement(tokens, at) {
  * (design.org 4.2–4.4). `listed` says it ended on a comma, which promises
  * another.
  */
-function readOneTarget(tokens, at, subject, line, partFirst = false) {
+function readOneTarget(tokens, at, subject, line, partFirst = false, 
+/** False where `at` after the target is someone else's: the second of `between a and b at 1/3`. */
+alongAt = true) {
     const token = tokens[at];
     const word = token.quoted ? '' : token.text;
     if (word === 'between')
@@ -18045,6 +18097,21 @@ function readOneTarget(tokens, at, subject, line, partFirst = false) {
     const target = part === undefined ? { name } : { name, part };
     if (listed)
         return { target, next: i, listed };
+    // `req at 1/2`, `req start`, `req end`: a point along a line (design.org 4.6).
+    if (part === undefined) {
+        const word = tokens[i] && !tokens[i].quoted ? tokens[i].text : '';
+        const bare = word.replace(/,$/, '');
+        if (bare === 'start' || bare === 'end') {
+            return { target: { name, along: { at: bare, written: bare } }, next: i + 1, listed: word.endsWith(',') };
+        }
+        const value = tokens[i + 1] && !tokens[i + 1].quoted ? tokens[i + 1].text : '';
+        const fraction = fractionValue(value.replace(/,$/, ''));
+        if (alongAt && word === 'at' && fraction !== undefined) {
+            if (fraction < 0 || fraction > 1)
+                throw new SourceError(`${subject}: "${name} at ${value}" — a point on a line is a fraction along it, from 0 to 1`, line);
+            return { target: { name, along: { at: fraction, written: `at ${value.replace(/,$/, '')}` } }, next: i + 2, listed: value.endsWith(',') };
+        }
+    }
     // `server 3/4 down`, `server right 3/4 down`: how far along the side.
     const after = readFraction(tokens, i);
     if (after) {
@@ -18320,7 +18387,7 @@ function readBetween(tokens, at, subject, line) {
     if (!follows(tokens, a.next, 'and') || !tokens[a.next + 1]) {
         throw new SourceError(`${subject}: "between ${nameTarget(a.target)}" names one thing — \`between ${nameTarget(a.target)} and …\``, line);
     }
-    const b = readOneTarget(tokens, a.next + 1, subject, line, true);
+    const b = readOneTarget(tokens, a.next + 1, subject, line, true, false);
     if (b.target.point)
         throw new SourceError(`${subject}: "between" joins two named things, not "${nameTarget(b.target)}"`, line);
     // An `and` after the pair starts the next target of the placement, as after any other.
@@ -18708,6 +18775,8 @@ function drawing(layout, options) {
     const masks = [];
     for (const edge of drawn) {
         const found = crossings.get(edge);
+        // A box placed on a point of this line or on its text hides the line under it (design.org 4.6).
+        const onIt = layout.nodes.filter((node) => sitsOnLine(node, edge.edge));
         // Each patch behind a text matches what is drawn under it, which the drawing order says.
         const beneath = sequence.slice(0, place.get(keyOf(edge)));
         const rest = edge.rest.map((part) => {
@@ -18715,10 +18784,12 @@ function drawing(layout, options) {
             return patch ? patchSvg(patch, beneath, theme) : part;
         });
         const parts = [edge.line, ...rest.filter((part) => part.length > 0)];
-        if (found) {
+        if (found || onIt.length > 0) {
             const id = `cut-${masks.length + 1}`;
-            masks.push({ id, holes: found });
+            masks.push({ id, holes: found ?? [], boxes: onIt });
             parts[0] = edge.line.replace(/\/>$/, ` mask="url(#${id})"/>`);
+        }
+        if (found) {
             const jumps = found
                 .map((crossing) => jumpAt(crossing, edge.edge.look.crossing))
                 .filter((d) => d !== undefined)
@@ -18771,10 +18842,11 @@ function drawing(layout, options) {
         // Each mask covers the whole page, in page units: the default region is the
         // line's own bounding box, which a straight level line gives no height, and
         // the line would vanish entirely.
-        ...masks.map(({ id, holes }) => [
+        ...masks.map(({ id, holes, boxes }) => [
             `    <mask id="${id}" maskUnits="userSpaceOnUse" x="${canvas.x}" y="${canvas.y}" width="${canvas.width}" height="${canvas.height}">`,
             `      <rect x="${canvas.x}" y="${canvas.y}" width="${canvas.width}" height="${canvas.height}" fill="white"/>`,
             ...holes.map((hole) => `      <circle cx="${round(hole.at.x)}" cy="${round(hole.at.y)}" r="${round(hole.reach)}" fill="black"/>`),
+            ...boxes.map((box) => `      <rect x="${round(box.x)}" y="${round(box.y)}" width="${round(box.width)}" height="${round(box.height)}" fill="black"/>`),
             '    </mask>',
         ].join('\n')),
         '  </defs>',
@@ -20738,6 +20810,7 @@ function resolve(doc, options = {}) {
     const markTexts = measureMarkTexts(named, measurer, fontSize, styles);
     const regionTexts = new Map([...markTexts].flatMap(([name, text]) => (text.region ? [[name, text.region]] : [])));
     const placer = new Placer(roots, byName, facts, named, regionTexts);
+    const checkLinesStayed = placeAgainstLines(placer, nodes, edges, byName, named);
     placer.run();
     const marks = buildMarks(named, placer.placeNamed(), styles, markTexts);
     locateStops(edges, placer, byName, named);
@@ -20752,7 +20825,7 @@ function resolve(doc, options = {}) {
     standInForMarks(edges, marks);
     const extent = bounds(nodes, marks);
     const look = (kind) => defaults.get(`guide ${kind}`) ?? {};
-    return {
+    const layout = {
         nodes,
         roots,
         edges,
@@ -20766,6 +20839,8 @@ function resolve(doc, options = {}) {
         depths: collectDepths(statements, byName, named),
         guideLooks: { node: look('node'), edge: look('edge'), point: look('point'), region: look('region') },
     };
+    checkLinesStayed?.(layout);
+    return layout;
 }
 /**
  * `edge each child of a -> b` as one line from each direct child of `a`, in the
@@ -22518,6 +22593,205 @@ function normalize(nodes, marks, margin, stops = []) {
         box.x += dx;
         box.y += dy;
     }
+}
+/** Every name a statement's targets mention, points and moved points included. */
+function namesWithin(value, into = new Set()) {
+    if (Array.isArray(value)) {
+        for (const item of value)
+            namesWithin(item, into);
+    }
+    else if (value !== null && typeof value === 'object') {
+        const record = value;
+        if (typeof record['name'] === 'string')
+            into.add(record['name']);
+        for (const [key, inner] of Object.entries(record))
+            if (key !== 'name' && key !== 'line')
+                namesWithin(inner, into);
+    }
+    return into;
+}
+/**
+ * Boxes placed against a line (design.org 4.6): on a point along it, or
+ * against one of its texts. The lines they need are drawn once the boxes
+ * those lines need are placed, and the boxes are placed against them: boxes,
+ * then lines, then what is placed against a line, then what is placed against
+ * that or ends on it. One pass; the placer's own laziness keeps the order, and
+ * a circle is refused. Returns the check run once everything is drawn, that
+ * no line a box was placed against moved when the rest was added.
+ */
+function placeAgainstLines(placer, nodes, edges, byName, named) {
+    const lines = new Map(edges.filter((edge) => edge.name !== undefined).map((edge) => [edge.name, edge]));
+    const legs = new Map();
+    for (const edge of edges)
+        for (const entry of edge.via ?? [])
+            if (entry.leg)
+                legs.set(entry.leg.name, edge);
+    const labels = new Map();
+    for (const edge of edges) {
+        edge.texts.forEach((text, index) => {
+            if (text.name === undefined)
+                return;
+            if (byName.has(text.name) || named.has(text.name) || lines.has(text.name) || legs.has(text.name) || labels.has(text.name)) {
+                throw new SourceError(`a line's text is named ${text.name}, and that name is already taken — a name belongs to one thing`, edge.line);
+            }
+            labels.set(text.name, { edge, index });
+        });
+    }
+    const lineThing = (name) => lines.has(name) || legs.has(name) || labels.has(name);
+    const mentionsLine = (node) => [...namesWithin(node.placements)].some(lineThing);
+    if (!nodes.some(mentionsLine) && ![...named.values()].some((stmt) => [...namesWithin(stmt.kind === 'point' ? stmt.point : stmt)].some((name) => name !== stmt.name && lineThing(name)))) {
+        return undefined;
+    }
+    // What is placed after the lines: boxes and named points and regions that
+    // name a line or something placed after the lines, with what they hold and
+    // what holds them; and the lines that end on, pass or name any of it.
+    const late = new Set();
+    const lateEdges = new Set();
+    const edgeNamed = (name) => lines.get(name) ?? legs.get(name) ?? labels.get(name)?.edge;
+    for (let changed = true; changed;) {
+        changed = false;
+        const mark = (name) => {
+            if (late.has(name))
+                return;
+            late.add(name);
+            changed = true;
+        };
+        const touches = (names) => [...names].some((name) => late.has(name) || lateEdges.has(edgeNamed(name)));
+        for (const node of nodes) {
+            if (late.has(node.name))
+                continue;
+            const names = namesWithin(node.placements);
+            if ([...names].some((name) => lineThing(name) || late.has(name)))
+                mark(node.name);
+        }
+        for (const node of nodes) {
+            if (!late.has(node.name))
+                continue;
+            for (let up = node.parent; up; up = up.parent)
+                mark(up.name);
+            for (const child of node.children)
+                mark(child.name);
+        }
+        for (const [name, stmt] of named) {
+            if (!late.has(name) && [...namesWithin(stmt.kind === 'point' ? stmt.point : stmt)].some((each) => each !== name && (lineThing(each) || late.has(each))))
+                mark(name);
+        }
+        for (const edge of edges) {
+            if (lateEdges.has(edge))
+                continue;
+            const names = namesWithin([edge.via, edge.evenWith, edge.texts.map((text) => text.place)]);
+            for (const stop of edge.via ?? []) {
+                if (stop.stop?.kind === 'online')
+                    names.add(stop.stop.line);
+                if (stop.stop?.kind === 'alongside')
+                    names.add(stop.stop.leg);
+                if (stop.stop?.kind === 'bundle')
+                    names.add(stop.stop.bundle);
+            }
+            const ends = [edge.from, edge.to, ...(edge.bundle?.between ?? [])];
+            const onLines = [edge.onLine?.from, edge.onLine?.to].filter((other) => other !== undefined);
+            if (ends.some((end) => late.has(end.name)) || onLines.some((other) => lateEdges.has(other)) || touches(names)) {
+                lateEdges.add(edge);
+                changed = true;
+            }
+        }
+    }
+    // The lines drawn first, worked out once, the first time a box asks.
+    let first;
+    let drawing = false;
+    const drawFirst = (subject, line) => {
+        if (first)
+            return first;
+        if (drawing) {
+            throw new SourceError(`"${subject}" is placed against a line that can only be drawn once "${subject}" is placed — one of them has to be placed against something else`, line);
+        }
+        drawing = true;
+        const early = edges.filter((edge) => !lateEdges.has(edge));
+        const placedNodes = nodes.filter((node) => !late.has(node.name));
+        for (const node of placedNodes) {
+            node.x = placer.page(node, 'x');
+            node.y = placer.page(node, 'y');
+            node.width = placer.size(node, 'x');
+            node.height = placer.size(node, 'y');
+        }
+        locateStops(early, placer, byName, named);
+        locateEvenWith(early, placer, byName, named);
+        locateTextTargets(early, placer);
+        for (const edge of early) {
+            for (const which of ['from', 'to']) {
+                if (edge.onMark?.[which] === undefined)
+                    continue;
+                const rect = placer.locate({ name: edge[which].name }, `edge ${describeEdge(edge)}`, edge.line);
+                Object.assign(edge[which], rect);
+            }
+        }
+        const routes = planLines({ nodes: placedNodes, edges: early, marks: [] });
+        const anchor = placedNodes[0];
+        first = { routes, at: anchor ? { node: anchor, x: anchor.x, y: anchor.y } : undefined };
+        drawing = false;
+        return first;
+    };
+    const used = new Set();
+    placer.lineThings = (target, subject, line) => {
+        if (!lineThing(target.name))
+            return undefined;
+        const edge = edgeNamed(target.name);
+        if (lateEdges.has(edge)) {
+            throw new SourceError(`"${subject}" is placed against ${nameTarget(target)}, and line ${edge.name ?? describeEdge(edge)} can only be drawn once "${subject}" is placed — ` +
+                'it ends on it, or on something placed against it; place one of them against something else', line);
+        }
+        const { routes } = drawFirst(subject, line);
+        const route = routes.get(edge);
+        used.add(edge);
+        const label = labels.get(target.name);
+        if (label && !lines.has(target.name)) {
+            if (target.along)
+                throw new SourceError(`"${subject}" is placed against "${nameTarget(target)}", and ${target.name} is a line's text, not a line`, line);
+            return labelRect(edge, route, label.index);
+        }
+        if (target.part === 'text') {
+            if (!lines.has(target.name))
+                throw new SourceError(`"${subject}" is placed against "${nameTarget(target)}", and ${target.name} is a leg, which has no text`, line);
+            const texts = edge.texts.map((text, index) => ({ text, index })).filter(({ text }) => text.iconName === undefined);
+            if (texts.length !== 1) {
+                throw new SourceError(`"${subject}" is placed against "${target.name} text", and line ${target.name} has ${texts.length === 0 ? 'no text' : `${texts.length} texts (${texts.map(({ text }) => `"${text.text}"`).join(', ')}) — name the one meant, such as (name: sent), and place it against that`}`, line);
+            }
+            return labelRect(edge, route, texts[0].index);
+        }
+        if (!target.along) {
+            throw new SourceError(`"${subject}" is placed against ${target.name}, which is a line, not a box — name a point on it: ` +
+                `${target.name} at 1/2, ${target.name} start, ${target.name} end${lines.has(target.name) ? `, or ${target.name} text` : ''}`, line);
+        }
+        if (target.part !== undefined)
+            throw new SourceError(`"${subject}" is placed against "${nameTarget(target)}", and a point on a line has no ${target.part}`, line);
+        const trace = lines.has(target.name) ? traceRoute(route) : route.legs.get(target.name);
+        const point = alongLength(trace, target.along.at);
+        return { x: point.x, y: point.y, width: 0, height: 0 };
+    };
+    return (layout) => {
+        if (!first || used.size === 0 || !first.at)
+            return;
+        const dx = first.at.node.x - first.at.x;
+        const dy = first.at.node.y - first.at.y;
+        const now = planLines(layout);
+        for (const edge of used) {
+            const was = traceRoute(first.routes.get(edge));
+            const is = traceRoute(now.get(edge));
+            const same = was.length === is.length && was.every((point, index) => Math.abs(point.x + dx - is[index].x) < 0.5 && Math.abs(point.y + dy - is[index].y) < 0.5);
+            if (!same) {
+                throw new SourceError(`line ${edge.name ?? describeEdge(edge)} is drawn differently once the lines ending on boxes placed against it are drawn, ` +
+                    'so those boxes would sit where it no longer runs — give the line that shares its side with it a side of its own with from: or to:', edge.line);
+            }
+        }
+    };
+}
+/** A line's label on the page, its words or picture without the patch round them. */
+function labelRect(edge, route, index) {
+    const placed = placeLineTexts(edge, route)[index];
+    const radians = (placed.angle * Math.PI) / 180;
+    const width = placed.text.width * Math.abs(Math.cos(radians)) + placed.text.height * Math.abs(Math.sin(radians));
+    const height = placed.text.width * Math.abs(Math.sin(radians)) + placed.text.height * Math.abs(Math.cos(radians));
+    return { x: placed.center.x - width / 2, y: placed.center.y - height / 2, width, height };
 }
 
 // ---- format-settings.js ----

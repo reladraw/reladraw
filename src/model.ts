@@ -364,3 +364,15 @@ export function isWithin(node: LayoutNode, ancestor: LayoutNode): boolean {
   for (let at = node.parent; at; at = at.parent) if (at === ancestor) return true;
   return false;
 }
+
+/**
+ * Whether a box is placed `on` a point of this line or one of its texts
+ * (design.org 4.6): it hides the line under it, and that overlap is stated.
+ */
+export function sitsOnLine(node: LayoutNode, edge: LayoutEdge): boolean {
+  const names = new Set<string>();
+  if (edge.name !== undefined) names.add(edge.name);
+  for (const entry of edge.via ?? []) if (entry.leg) names.add(entry.leg.name);
+  for (const text of edge.texts) if (text.name !== undefined) names.add(text.name);
+  return node.placements.some((placement) => placement.kind === 'on' && placement.targets.some((target) => target.point === undefined && names.has(target.name)));
+}

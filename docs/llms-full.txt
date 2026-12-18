@@ -682,7 +682,7 @@ A part is written as the name, then the part: `b top`, `e bottom-left`, `hub tex
 - **Between two things.** `between a and b` is the center of the space between them: halfway between their facing sides, not their centers. `between a and b at 1/3` is a third of the way across, from `a`. It always joins exactly two things with `and`; `between a, b` is refused.
 - **From two things.** `down from a and left from b` is where a line straight down from `a`'s center meets a line straight left from `b`'s. A line may start from a part (`down from a left`) or a point (`left from 1 above b top-left`); from a whole side, such as `up from c top`, it starts at the side's middle. The direction words also say which way the point lies from each box, and that is checked: lines that don't meet are refused. Either half may be `even with a` instead, the level line through `a`: `up from c and even with tall top` is straight above `c`, level with `tall`'s top. It says no way the point lies, so only the other half is checked.
 - **Moved by a distance.** `2 below c bottom` is 2 units below `c`'s bottom. What is moved is a point or a side, so `2 below c` is refused, asking which. A moved side is still a side: `1 above tall top` works wherever `tall top` does. A named point moves the same way: `2 above over_c`. `c bottom + 2` is refused too, since `+` adds lengths and doesn't say up or down.
-- **On a line.** `req start`, `req end`, `req at 1/3` ([Points on a line](#points-on-a-line)).
+- **On a line.** `req start`, `req end`, `req at 1/3`, for a line's route and for placing a box ([Points on a line](#points-on-a-line)).
 
 A box is placed at a point with `on`, and against one with a direction:
 
@@ -1213,6 +1213,19 @@ Legs are named in the `via:` list: `via: leg climb, leg over_b b top, leg descen
 ### Points on a line
 
 A line named `req` has parts. `req start` and `req end` are where it was written to start and end. `req at 1/3` is a third of the way along it, bends included. `req b top` is `req` where it runs along `b`'s top. A named leg works anywhere a line does: `climb at 1/3`. A reference that matches two runs is refused, pointing to a `leg` name.
+
+**A box may be placed against a line**: on or against one of its points, or against one of its texts.
+
+```
+node api "API"
+node user "User"  right of api (gap: 30)
+edge req api -> user  "sends email" (name: sent, at: 2/3)
+node mail  icon: mail  above sent
+node clock  icon: clock  on req at 1/5
+point mid  req at 2/5
+```
+
+`req text` is the line's text when it has exactly one; a line with several names the one meant with `(name: sent)`, and a box is placed against `sent`. A box `on` a line hides the line under it, and the overlap is not reported. The line is drawn first and the box placed against it, so other lines may end on that box, and other boxes may be placed against it. A line that ends on the box, or on anything placed against it, can't be drawn first, and is refused. A line named as if it were a box (`above req`) is refused, naming its points, and so is a point along a box (`on a at 1/2`).
 
 ### Copies fan out
 
@@ -1919,6 +1932,7 @@ Pre-1.0, so the minor number is where a breaking change goes. Every removal is r
 
 **Unreleased**
 
+- **A box may be placed against a line**: `node clock  icon: clock  on req at 1/4`, `above req end`, `above req text`, or against a line's named text, `below sent`. A named point may be on a line, `point mid  req at 1/2`. A box on a line hides the line under it. See [Points on a line](#points-on-a-line).
 - **Icons on a line.** `icon mail` is a label on a line, written among its texts and placed as a text is: `edge api -> mailer  icon mail (at: 1/4, above edge)`. A text may be named, `(name: sent)`, and a label placed against it, `icon mail (left of sent)`. `"sends email" (badge: mail)` puts an icon right of a text. See [Icons on a line](#icons-on-a-line).
 - One child of a laid-out container may be placed against a box outside it, as in `node svc.parse "parse"  right of api` in a `layout: column`. That places the whole container, and the layout arranges the other children around it. It used to be refused, and the message blamed the container for saying nothing about where it goes.
 

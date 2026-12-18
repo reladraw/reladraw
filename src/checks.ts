@@ -7,7 +7,7 @@
  * anything: the picture is drawn as written, and this says where it may not
  * read as the writer meant.
  */
-import { isWithin, joinedToText, type Layout, type LayoutEdge, type LayoutNode } from './model.js';
+import { isWithin, joinedToText, sitsOnLine, type Layout, type LayoutEdge, type LayoutNode } from './model.js';
 import { ARROW_MARKER_WIDTH, LINE_WIDTH, UNIT, arrowLength } from './constants.js';
 import { centerOf, crossingPoints, describeEdge, faceOfNode, planSides, traceRoute, traceVisible, type Face, type Point, type Route, type SideEnds } from './lines.js';
 import { clearOf, insideOutline,sizeFor } from './outline.js';
@@ -162,7 +162,7 @@ function edgeNodeOverlaps(layout: Layout, routes: Map<LayoutEdge, Route>): Findi
     if (edge.guide) continue;
     const trace = traceRoute(routes.get(edge)!);
     for (const node of grid.near(trace)) {
-      if (holdsEnd(node, edge)) continue;
+      if (holdsEnd(node, edge) || sitsOnLine(node, edge)) continue;
       const inner = { x: node.x + 1, y: node.y + 1, width: node.width - 2, height: node.height - 2 };
       const face = faceOfNode(node);
       const through = face.round || face.outline ? crossingCircle(trace, node, face) : crossing(trace, inner);

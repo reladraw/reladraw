@@ -18,7 +18,7 @@ import { SourceError } from './errors.js';
 import { type Icon, type LetterIcon, type Outline } from './icons.js';
 import { insideOutline,isBoxy, isRound, placePath, shapeOf, SUBPROCESS_INSET, type ShapeLook } from './outline.js';
 import { monospaceMeasurer, type Measurer } from './measure.js';
-import { joinedToText, outlineStated, type DepthStatement, type Layout, type LayoutEdge, type LayoutMark, type LayoutNode, type LineLook } from './model.js';
+import { joinedToText, outlineStated, sitsOnLine, type DepthStatement, type Layout, type LayoutEdge, type LayoutMark, type LayoutNode, type LineLook } from './model.js';
 import { DARK_THEME, THEMES, overlapFill, regionTint, textOnFill, themeColor, type Theme } from './themes.js';
 import { crossingPoints, planLines, traceRoute, visibleRuns, type Point, type Route } from './lines.js';
 import { patchPadding, placeLineTexts, TEXT_GAP } from './linetexts.js';
@@ -125,9 +125,11 @@ function drawing(layout: Layout, options: RenderOptions): (tagged: boolean) => s
   // the path, so it works the same on a curve as on a corner, and leaves
   // whatever lies underneath — a container's fill — showing through the gap.
   const crossings = findCrossings(inOrder, onLeg);
-  const masks: { id: string; holes: Crossing[] }[] = [];
+  const masks: { id: string; holes: Crossing[]; boxes: LayoutNode[] }[] = [];
   for (const edge of drawn) {
     const found = crossings.get(edge);
+    // A box placed on a point of this line or on its text hides the line under it (design.org 4.6).
+    const onIt = layout.nodes.filter((node) => sitsOnLine(node, edge.edge));
     // Each patch behind a text matches what is drawn under it, which the drawing order says.
     const beneath = sequence.slice(0, place.get(keyOf(edge))!);
     const rest = edge.rest.map((part) => {
@@ -135,10 +137,12 @@ function drawing(layout: Layout, options: RenderOptions): (tagged: boolean) => s
       return patch ? patchSvg(patch, beneath, theme) : part;
     });
     const parts = [edge.line, ...rest.filter((part) => part.length > 0)];
-    if (found) {
+    if (found || onIt.length > 0) {
       const id = `cut-${masks.length + 1}`;
-      masks.push({ id, holes: found });
+      masks.push({ id, holes: found ?? [], boxes: onIt });
       parts[0] = edge.line.replace(/\/>$/, ` mask="url(#${id})"/>`);
+    }
+    if (found) {
       const jumps = found
         .map((crossing) => jumpAt(crossing, edge.edge.look.crossing))
         .filter((d): d is string => d !== undefined)
@@ -191,13 +195,14 @@ function drawing(layout: Layout, options: RenderOptions): (tagged: boolean) => s
     // Each mask covers the whole page, in page units: the default region is the
     // line's own bounding box, which a straight level line gives no height, and
     // the line would vanish entirely.
-    ...masks.map(({ id, holes }) =>
+    ...masks.map(({ id, holes, boxes }) =>
       [
         `    <mask id="${id}" maskUnits="userSpaceOnUse" x="${canvas.x}" y="${canvas.y}" width="${canvas.width}" height="${canvas.height}">`,
         `      <rect x="${canvas.x}" y="${canvas.y}" width="${canvas.width}" height="${canvas.height}" fill="white"/>`,
         ...holes.map(
           (hole) => `      <circle cx="${round(hole.at.x)}" cy="${round(hole.at.y)}" r="${round(hole.reach)}" fill="black"/>`,
         ),
+        ...boxes.map((box) => `      <rect x="${round(box.x)}" y="${round(box.y)}" width="${round(box.width)}" height="${round(box.height)}" fill="black"/>`),
         '    </mask>',
       ].join('\n'),
     ),

@@ -186,6 +186,8 @@ export interface PlacementTarget {
   fraction?: Fraction;
   /** A point written out rather than named: `between a and b`, `down from a and left from b`, `2 below c bottom`. */
   point?: PointExpr;
+  /** `req at 1/2`, `req start`, `req end`: a point along the line `name` names (design.org 4.6). */
+  along?: { at: number | 'start' | 'end'; written: string };
 }
 
 /**
@@ -460,6 +462,7 @@ export function listTargets(targets: Targets): string {
 /** One target in the author's words: the node's name, and its part if it named one. */
 export function nameTarget(target: PlacementTarget): string {
   if (target.point) return describePoint(target.point);
+  if (target.along) return `${target.name} ${target.along.written}`;
   if (target.fraction?.first) return `${target.fraction.written} ${target.name}`;
   const named = target.part === undefined ? target.name : `${target.name} ${target.part}`;
   return target.fraction ? `${named} ${target.fraction.written}` : named;

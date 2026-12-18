@@ -3587,6 +3587,8 @@ function readOneTarget(
   subject: string,
   line: number,
   partFirst = false,
+  /** False where `at` after the target is someone else's: the second of `between a and b at 1/3`. */
+  alongAt = true,
 ): { target: PlacementTarget; next: number; listed: boolean } {
   const token = tokens[at]!;
   const word = token.quoted ? '' : token.text;
@@ -3673,6 +3675,21 @@ function readOneTarget(
   }
   const target: PlacementTarget = part === undefined ? { name } : { name, part };
   if (listed) return { target, next: i, listed };
+
+  // `req at 1/2`, `req start`, `req end`: a point along a line (design.org 4.6).
+  if (part === undefined) {
+    const word = tokens[i] && !tokens[i]!.quoted ? tokens[i]!.text : '';
+    const bare = word.replace(/,$/, '');
+    if (bare === 'start' || bare === 'end') {
+      return { target: { name, along: { at: bare, written: bare } }, next: i + 1, listed: word.endsWith(',') };
+    }
+    const value = tokens[i + 1] && !tokens[i + 1]!.quoted ? tokens[i + 1]!.text : '';
+    const fraction = fractionValue(value.replace(/,$/, ''));
+    if (alongAt && word === 'at' && fraction !== undefined) {
+      if (fraction < 0 || fraction > 1) throw new SourceError(`${subject}: "${name} at ${value}" — a point on a line is a fraction along it, from 0 to 1`, line);
+      return { target: { name, along: { at: fraction, written: `at ${value.replace(/,$/, '')}` } }, next: i + 2, listed: value.endsWith(',') };
+    }
+  }
 
   // `server 3/4 down`, `server right 3/4 down`: how far along the side.
   const after = readFraction(tokens, i);
@@ -4000,7 +4017,7 @@ function readBetween(tokens: Token[], at: number, subject: string, line: number)
   if (!follows(tokens, a.next, 'and') || !tokens[a.next + 1]) {
     throw new SourceError(`${subject}: "between ${nameTarget(a.target)}" names one thing — \`between ${nameTarget(a.target)} and …\``, line);
   }
-  const b = readOneTarget(tokens, a.next + 1, subject, line, true);
+  const b = readOneTarget(tokens, a.next + 1, subject, line, true, false);
   if (b.target.point) throw new SourceError(`${subject}: "between" joins two named things, not "${nameTarget(b.target)}"`, line);
   // An `and` after the pair starts the next target of the placement, as after any other.
   let next = b.next;
