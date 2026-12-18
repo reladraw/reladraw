@@ -285,6 +285,17 @@ export function placeLineTexts(edge: LayoutEdge, route: Route): PlacedText[] {
   // itself: it takes no share of the spread, and is placed after the one it names.
   const onLine = edge.texts.filter((text) => !text.place.byLabel);
 
+  // A text with a badge is placed as one unit with it (design.org 7.3): every
+  // placement measures the words and the picture together, and the words sit
+  // off the unit's middle by half of what the badge adds beside them.
+  const badgeOf = (text: LayoutEdgeText) => {
+    const badge = edge.texts.find((other) => other.place.byLabel?.joined && edge.texts[other.place.byLabel.index] === text);
+    if (!badge) return undefined;
+    const gap = badge.place.gap === undefined ? TEXT_GAP : gapPixels(badge.place.gap, `${subject}: ${labelOf(badge)} gap:`, edge.line);
+    return { width: text.width + gap + badge.width, height: Math.max(text.height, badge.height), shift: (gap + badge.width) / 2 };
+  };
+  const shapeOf = (text: LayoutEdgeText) => badgeOf(text) ?? { width: text.width, height: text.height, shift: 0 };
+
   // Where each text lands on the line, as a distance along the whole of it.
   const landing: (number | undefined)[] = onLine.map((text) => {
     const place = text.place;
@@ -301,7 +312,7 @@ export function placeLineTexts(edge: LayoutEdge, route: Route): PlacedText[] {
       // A gap along the line from the end, clear of a mark there, however long the line.
       const fromEnd = place.at === 'start';
       const heading = headingAlong(on, fromEnd ? 0 : on.total);
-      const size = turned(text.width, text.height, angleOf(text, heading));
+      const size = turned(shapeOf(text).width, shapeOf(text).height, angleOf(text, heading));
       const half = (size.width / 2) * Math.abs(heading.x) + (size.height / 2) * Math.abs(heading.y);
       const said = edge.marks[fromEnd ? 'from' : 'to'];
       const mark = on === whole && said !== 'none' ? arrowLength(edge.look.thickness) * (isErdMark(said) ? 2 : 1) : 0;
@@ -325,7 +336,7 @@ export function placeLineTexts(edge: LayoutEdge, route: Route): PlacedText[] {
     if (place.by && !place.onLine) {
       // Off the line by the box; it lands on the line where the line comes nearest, for ordering the rest.
       const gap = place.gap === undefined ? TEXT_GAP : gapPixels(place.gap, `${about}: gap:`, edge.line);
-      return distanceTo(whole, byBox(place.by.side, text.target!, gap, turned(text.width, text.height, angleOf(text, { x: 1, y: 0 }))));
+      return distanceTo(whole, byBox(place.by.side, text.target!, gap, turned(shapeOf(text).width, shapeOf(text).height, angleOf(text, { x: 1, y: 0 }))));
     }
     if (place.by) {
       const box = text.target!;
@@ -364,15 +375,11 @@ export function placeLineTexts(edge: LayoutEdge, route: Route): PlacedText[] {
   onLine.forEach((text, index) => {
     const s = landing[index]!;
     const place = text.place;
-    // A text with a badge is placed as one unit with it, so the words sit off
-    // the spot by half of what the badge adds beside them.
-    const badge = edge.texts.find((other) => other.place.byLabel?.joined && edge.texts[other.place.byLabel.index] === text);
-    const badgeGap = badge ? (badge.place.gap === undefined ? TEXT_GAP : gapPixels(badge.place.gap, `${subject}: ${labelOf(badge)} gap:`, edge.line)) : 0;
-    const shift = badge ? (badgeGap + badge.width) / 2 : 0;
-    const onSpot = spotAlong(whole, s);
-    const spot = { x: onSpot.x - shift, y: onSpot.y };
+    // The unit's middle is placed; the words go off it by the badge's share.
+    const shape = shapeOf(text);
+    const spot = spotAlong(whole, s);
     const angle = angleOf(text, headingAlong(whole, s));
-    const size = turned(text.width, text.height, angle);
+    const size = turned(shape.width, shape.height, angle);
     let center = spot;
     if (place.by && !place.onLine) {
       const gap = place.gap === undefined ? TEXT_GAP : gapPixels(place.gap, `${subject}: ${labelOf(text)} gap:`, edge.line);
@@ -395,15 +402,17 @@ export function placeLineTexts(edge: LayoutEdge, route: Route): PlacedText[] {
       center = { x: center.x + (clear.x - center.x) * fraction, y: center.y + (clear.y - center.y) * fraction };
     }
     const pad = patchPadding(text, subject, edge.line);
-    const knockout = turned(text.width + pad.x * 2, text.height + pad.y * 2, angle);
+    const unitPatch = turned(shape.width + pad.x * 2, shape.height + pad.y * 2, angle);
     for (const even of text.evenAt ?? []) {
       // `left even with x right` sets one axis, measured to the patch's edge, the edge that is seen; the other stays where the line put it.
-      const half = (even.axis === 'x' ? knockout.width : knockout.height) / 2;
+      const half = (even.axis === 'x' ? unitPatch.width : unitPatch.height) / 2;
       const start = even.axis === 'x' ? even.rect.x : even.rect.y;
       const length = even.axis === 'x' ? even.rect.width : even.rect.height;
       const value = even.side === 'start' ? start + half : even.side === 'end' ? start + length - half : start + length / 2;
       center = even.axis === 'x' ? { x: value, y: center.y } : { x: center.x, y: value };
     }
+    center = { x: center.x - shape.shift, y: center.y };
+    const knockout = turned(text.width + pad.x * 2, text.height + pad.y * 2, angle);
     placed.set(text, {
       text,
       center,

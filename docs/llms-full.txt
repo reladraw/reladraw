@@ -1392,7 +1392,7 @@ node user "User"  right of api (gap: 24)
 edge api -> user  "sends email" (name: sent)  icon mail (left of sent)
 ```
 
-`badge:` is the short way to put an icon right of a text, one unit away, the two placed as one unit as a box's badge is:
+`badge:` is the short way to put an icon right of a text, one unit away, the two placed as one unit as a box's badge is: `above edge`, `at: start` and the rest measure the words and the picture together.
 
 ```
 node api "API"

@@ -37,6 +37,13 @@ test('a badge sits right of its text, the two centered together', () => {
   assert.ok(icon.x > words(svg).sends.x);
 });
 
+test('a badge above its line clears the line with the picture too, not only the words', () => {
+  const svg = compile(`${two}edge a -> b  "queued" (above edge, badge: mail)`);
+  const icon = icons(svg).at(-1);
+  const [, y] = /<line x1="[\d.]+" y1="([\d.]+)"/.exec(svg);
+  assert.ok(icon.y + icon.h < +y);
+});
+
 test('an icon label draws no overlap when it fits', () => {
   assert.equal(draw(`${two}edge a -> b  "sends" (badge: mail)`).findings.length, 0);
 });
