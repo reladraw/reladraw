@@ -1,4 +1,4 @@
-# Syntax reference — 0.39.0
+# Syntax reference — 0.40.0
 
 What the language accepts. The changelog at the end lists what changed in each published version; 0.17.0's changes are large, and its entry has a table of every old spelling and what to write instead.
 
@@ -1684,7 +1684,7 @@ Designed and absent from the code.
 
 Pre-1.0, so the minor number is where a breaking change goes. Every removal is refused by name with the replacement quoted, rather than dropped in silence: an older file stops with an error saying what to write instead.
 
-**Unreleased**
+**0.40.0**
 
 - **`layout: grid`** puts a container's children in rows and columns, in written order: `(columns: 3)` fills across, `(rows: 3)` fills down, and with neither the grid is as near square as the number of children allows. It takes `gap:`, `widths: match` and `align-children:`. See [Rows and columns](#rows-and-columns-layout-grid).
 
