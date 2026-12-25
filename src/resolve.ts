@@ -253,8 +253,8 @@ function layoutOf(node: LayoutNode): ChildLayout | undefined {
     throw new SourceError(`"${node.name}" has cards:, which are a deck's — add layout: deck`, node.line);
   }
   if (kind === undefined || kind === 'venn') return undefined;
-  if (kind !== 'column' && kind !== 'row' && kind !== 'deck') {
-    throw new SourceError(`"${node.name}" has layout: ${kind}, which is not one of column, row, venn, deck`, node.line);
+  if (kind !== 'column' && kind !== 'row' && kind !== 'grid' && kind !== 'deck') {
+    throw new SourceError(`"${node.name}" has layout: ${kind}, which is not one of column, row, grid, venn, deck`, node.line);
   }
   const bracket = bracketOf('layout', node.appearance);
   if (kind === 'deck') {
@@ -298,13 +298,28 @@ function layoutOf(node: LayoutNode): ChildLayout | undefined {
   if (bracket['heights'] !== undefined) {
     throw new SourceError(
       `"${node.name}" has layout: ${kind} (heights: ${bracket['heights']}), and heights: belongs to layout: venn — ` +
-        'a column or row sizes its children with widths:',
+        `a ${kind} sizes its children with widths:`,
       node.line,
     );
   }
   const widths = bracket['widths'] ?? 'natural';
   if (!(CONTENT_WIDTHS as readonly string[]).includes(widths)) {
     throw new SourceError(`"${node.name}" has layout: (widths: ${widths}), which is not one of ${CONTENT_WIDTHS.join(', ')}`, node.line);
+  }
+  if (kind !== 'grid') {
+    for (const key of ['columns', 'rows']) {
+      if (bracket[key] === undefined) continue;
+      throw new SourceError(
+        `"${node.name}" has layout: ${kind} (${key}: ${bracket[key]}), and ${key}: belongs to layout: grid — write layout: grid (${key}: ${bracket[key]})`,
+        node.line,
+      );
+    }
+  }
+  if (widths === 'fill' && kind === 'grid') {
+    throw new SourceError(
+      `"${node.name}" has layout: grid (widths: fill), and boxes side by side can't all be the full width — use widths: match`,
+      node.line,
+    );
   }
   if (widths === 'fill' && kind === 'row') {
     throw new SourceError(
@@ -330,6 +345,7 @@ function layoutOf(node: LayoutNode): ChildLayout | undefined {
       node.line,
     );
   }
+  if (kind === 'grid') return gridOf(node, bracket, widths as ChildLayout['widths'], alignWord);
   const align = alignWord === words[0] ? 'start' : alignWord === words[2] ? 'end' : 'center';
   const centers = bracket['centers'];
   if (centers !== undefined && bracket['gap'] !== undefined) {
@@ -340,6 +356,41 @@ function layoutOf(node: LayoutNode): ChildLayout | undefined {
   }
   const gap = bracket['gap'] === undefined ? PAD : gapPixels(bracket['gap'], `"${node.name}" layout: (gap: …)`, node.line);
   return { kind, gap, widths, align } as ChildLayout;
+}
+
+/** The rest of `layout: grid (columns: 3, rows: 2)`, once what it shares with a column and a row is checked. */
+function gridOf(node: LayoutNode, bracket: Record<string, string>, widths: ChildLayout['widths'], alignWord: string): ChildLayout {
+  if (bracket['centers'] !== undefined) {
+    throw new SourceError(
+      `"${node.name}" has layout: grid (centers: ${bracket['centers']}), and centers: belongs to a column or a row — a grid spaces its children with gap:`,
+      node.line,
+    );
+  }
+  const count = (key: 'columns' | 'rows'): number | undefined => {
+    const written = bracket[key];
+    if (written === undefined) return undefined;
+    if (!/^[1-9]\d*$/.test(written)) {
+      throw new SourceError(`"${node.name}" has layout: grid (${key}: ${written}), and ${key}: takes a whole number, 1 or more, such as ${key}: 3`, node.line);
+    }
+    return Number(written);
+  };
+  const columns = count('columns');
+  const rows = count('rows');
+  const parts = alignWord.split('-');
+  return {
+    kind: 'grid',
+    gap: bracket['gap'] === undefined ? PAD : gapPixels(bracket['gap'], `"${node.name}" layout: (gap: …)`, node.line),
+    widths,
+    align: 'center',
+    grid: {
+      ...(columns !== undefined ? { columns } : {}),
+      ...(rows !== undefined ? { rows } : {}),
+      align: {
+        x: parts.includes('left') ? 'start' : parts.includes('right') ? 'end' : 'center',
+        y: parts.includes('top') ? 'start' : parts.includes('bottom') ? 'end' : 'center',
+      },
+    },
+  };
 }
 
 /**

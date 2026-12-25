@@ -100,7 +100,7 @@ export function regionTextAt(region: Extent, text: RegionTextFacts, axis: Axis):
 /** What `layout:` said, read and checked. */
 export interface Layout {
   /** A deck stacks its children, the first in front and each next one up and to the left behind it. */
-  kind: 'column' | 'row' | 'deck';
+  kind: 'column' | 'row' | 'grid' | 'deck';
   /** Between facing sides of neighbors, in pixels. Absent when `centers` is given. */
   gap?: number;
   /** Between neighbors' centers, in pixels. */
@@ -110,6 +110,8 @@ export interface Layout {
   align: 'start' | 'center' | 'end';
   /** A deck's: how far each card sits up, and to the left, of the one in front, in pixels. */
   step?: { up: number; left: number };
+  /** A grid's: how many columns and rows it said, and where each child sits in its cell. */
+  grid?: { columns?: number; rows?: number; align: Record<Axis, 'start' | 'center' | 'end'> };
 }
 
 /** What `layout: venn` said: its three parts in order, whether the two sets share a height, and the gap outside each crossing border. */
@@ -2085,7 +2087,7 @@ export class Placer {
       children.forEach((child, index) => this.laid.set(`${child.name}\n${axis}`, { start: (last - index) * step, size }));
       return this.laid.get(key)!;
     }
-    if (axis !== main && this.stretches(parent, axis)) {
+    if ((axis !== main || layout.kind === 'grid') && this.stretches(parent, axis)) {
       for (const child of children) {
         const keys = sizeKeysOn(child, axis);
         if (keys.length > 0) {
@@ -2096,6 +2098,10 @@ export class Placer {
           );
         }
       }
+    }
+    if (layout.kind === 'grid') {
+      this.layGrid(parent, layout, children, axis);
+      return this.laid.get(key)!;
     }
     if (axis === main) {
       let cursor = 0;
@@ -2131,6 +2137,49 @@ export class Placer {
       }
     }
     return this.laid.get(key)!;
+  }
+
+  /**
+   * A grid's children, on one axis. Given only `rows:`, each child goes under
+   * the last and a full column starts the next; otherwise each goes to the
+   * right of the last and a full row starts the next. Either way a child added
+   * at the end leaves the others in their cells. With no number the grid is as
+   * near square as the count allows, which goes by the count and never by the
+   * children's sizes, so the shape can be told from the source.
+   */
+  private layGrid(parent: LayoutNode, layout: Layout, children: LayoutNode[], axis: Axis): void {
+    const { columns, rows, align } = layout.grid!;
+    if (columns !== undefined && rows !== undefined && children.length > columns * rows) {
+      throw new SourceError(
+        `"${parent.name}" has layout: grid (columns: ${columns}, rows: ${rows}), which holds ${columns * rows}, and it has ${children.length} children — ` +
+          'raise one, or leave one off to let it grow',
+        parent.line,
+      );
+    }
+    const down = rows !== undefined && columns === undefined;
+    const run = down ? rows : (columns ?? Math.ceil(Math.sqrt(children.length)));
+    const track = (index: number) => ((axis === 'y') === down ? index % run : Math.floor(index / run));
+    const own = children.map((child) => this.ownSize(child, axis));
+    const stretch = this.stretches(parent, axis);
+    const widest = Math.max(...own);
+    // Each column is as wide as its widest child, and each row as tall as its tallest.
+    const tracks: number[] = [];
+    own.forEach((size, index) => {
+      tracks[track(index)] = Math.max(tracks[track(index)] ?? 0, stretch ? widest : size);
+    });
+    const starts: number[] = [];
+    let cursor = 0;
+    for (const size of tracks) {
+      starts.push(cursor);
+      cursor += size + layout.gap!;
+    }
+    children.forEach((child, index) => {
+      const at = track(index);
+      const size = stretch ? widest : own[index]!;
+      const spare = tracks[at]! - size;
+      const start = starts[at]! + (align[axis] === 'start' ? 0 : align[axis] === 'end' ? spare : spare / 2);
+      this.laid.set(`${child.name}\n${axis}`, stretch ? { start, size } : { start });
+    });
   }
 
   // --- venn ----------------------------------------------------------------

@@ -1,0 +1,48 @@
+// A pile of things in a grid, instead of one long column. The boxes go in
+// written order, each column is as wide as its widest box, and each row as tall
+// as its tallest.
+
+style plain  fill: theme-fill  border: theme-border
+
+// No number: as near square as the count allows, so eight boxes make three
+// columns.
+node auto "layout: grid"  layout: grid
+node auto.api           "API"            style: plain
+node auto.auth          "Auth"           style: plain
+node auto.billing       "Billing"        style: plain
+node auto.search        "Search"         style: plain
+node auto.notifications "Notifications"  style: plain
+node auto.queue         "Queue"          style: plain
+node auto.cache         "Cache"          style: plain
+node auto.reports       "Reports"        style: plain
+
+// Four across, then a new row. widths: match makes every box as wide as the
+// widest in the whole grid.
+node across "columns: 4, widths: match"  right of auto (gap: wide)  layout: grid (columns: 4, widths: match)
+node across.api           "API"            style: plain
+node across.auth          "Auth"           style: plain
+node across.billing       "Billing"        style: plain
+node across.search        "Search"         style: plain
+node across.notifications "Notifications"  style: plain
+node across.queue         "Queue"          style: plain
+node across.cache         "Cache"          style: plain
+node across.reports       "Reports"        style: plain
+
+// Three down, then a new column.
+node down "rows: 3"  below auto (gap: wide)  layout: grid (rows: 3)
+node down.api           "API"            style: plain
+node down.auth          "Auth"           style: plain
+node down.billing       "Billing"        style: plain
+node down.search        "Search"         style: plain
+node down.notifications "Notifications"  style: plain
+node down.queue         "Queue"          style: plain
+node down.cache         "Cache"          style: plain
+node down.reports       "Reports"        style: plain
+
+// Boxes of different sizes, lined up by their top left corners.
+node corner "align-children: top-left"  below across (gap: wide)  layout: grid (columns: 3, align-children: top-left)
+node corner.api     "API / public and / internal"  style: plain
+node corner.auth    "Auth"                         style: plain
+node corner.billing "Billing"                      style: plain
+node corner.search  "Search"                       style: plain
+node corner.queue   "Queue / and retries"          style: plain

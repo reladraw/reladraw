@@ -508,7 +508,7 @@ A container placed by its own statement can't also be placed by a child against 
 
 ### By a stated layout
 
-`layout: column` puts every child in a column, in written order, and `layout: row` in a row.
+`layout: column` puts every child in a column, in written order, and `layout: row` in a row. `layout: grid` puts them in [rows and columns](#rows-and-columns-layout-grid).
 
 ```
 node svc "Ingestion and enrichment pipeline"  layout: column (widths: match)
@@ -536,10 +536,33 @@ The layout's bracket takes:
 | `gap:` | the space between children; by default the same as the container's padding |
 | `widths: match` | every child as wide as the widest |
 | `widths: fill` | every child across the whole box; a column only |
-| `align-children:` | how the children line up with each other: in a column `left`, `center` (the default) or `right`; in a row `top`, `center` or `bottom`; in a venn, the two sets, `top`, `center` or `bottom` |
-| `centers: 5 apart` | space the children by their centers, not their facing sides: the even ticks of a timeline |
+| `align-children:` | how the children line up with each other: in a column `left`, `center` (the default) or `right`; in a row `top`, `center` or `bottom`; in a grid any of these, or a corner such as `top-left`, each child within its cell; in a venn, the two sets, `top`, `center` or `bottom` |
+| `centers: 5 apart` | space the children by their centers, not their facing sides: the even ticks of a timeline; a column or a row only |
+| `columns: 3`, `rows: 3` | how many across, or down; a grid only |
 
 A deck's bracket takes only `step:`, `step-up:` and `step-left:`, and they belong only to a deck. `centers:` beside `gap:` is refused as said twice. `layout:` on a node with no children is refused. The bare `align:` in a layout is refused, naming `align-children:` and `gather-children:`, so `align:` means one thing everywhere: where along a side.
+
+### Rows and columns: `layout: grid`
+
+`layout: grid` puts the children in rows and columns, in written order, for a pile of things that would make too long a column:
+
+```
+node services ""  layout: grid (columns: 3)
+node services.api     "API"
+node services.auth    "Auth"
+node services.billing "Billing"
+node services.search  "Search"
+node services.queue   "Queue"
+```
+
+| written | draws |
+|---|---|
+| `layout: grid` | as near square as the number of children allows, filled across: 8 make three columns, 10 make four |
+| `(columns: 3)` | each child right of the last, and after three a new row |
+| `(rows: 3)` | each child below the last, and after three a new column |
+| `(columns: 3, rows: 2)` | filled across, and refused if there are more than six children |
+
+Each column is as wide as its widest child and each row as tall as its tallest, and a smaller child is centered in its cell unless `align-children:` says otherwise. `widths: match` makes every child as wide as the widest in the whole grid. `gap:` is the space both between columns and between rows. `widths: fill` and `centers:` are refused, and so are `columns:` and `rows:` on any other layout.
 
 ### Two sets that overlap: `layout: venn`
 
@@ -1653,12 +1676,17 @@ Designed and absent from the code.
 - A text in a heading starts small, as bare text does, so a hand-built heading needs `(size: normal)` on its text. Whether it should start at a box's size is open.
 - How a file sets its own unit.
 - Spreading one side's line ends over the whole side.
-- More layouts: `grid`, `star`, `circle`.
+- More layouts: `star`, `circle`.
+- Naming the row and column each child of a grid goes in.
 - Which side "faces" for two boxes placed diagonally. Today it is the side the line between their centers crosses; always across first is the other reading.
 
 ## Changelog
 
 Pre-1.0, so the minor number is where a breaking change goes. Every removal is refused by name with the replacement quoted, rather than dropped in silence: an older file stops with an error saying what to write instead.
+
+**Unreleased**
+
+- **`layout: grid`** puts a container's children in rows and columns, in written order: `(columns: 3)` fills across, `(rows: 3)` fills down, and with neither the grid is as near square as the number of children allows. It takes `gap:`, `widths: match` and `align-children:`. See [Rows and columns](#rows-and-columns-layout-grid).
 
 **0.39.0**
 

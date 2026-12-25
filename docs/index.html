@@ -774,6 +774,7 @@
       <div class="cs-row"><code>node server.docker "Docker"</code><span>a dotted name is a child; declare the parent first</span></div>
       <div class="cs-row"><code>node server  layout: column</code><span>children top to bottom, in written order; or row</span></div>
       <div class="cs-row"><code>layout: column (gap: tight, widths: match, align-children: left)</code><span>how the children line up</span></div>
+      <div class="cs-row"><code>layout: grid (columns: 3)</code><span>rows of three; or rows: 3, or neither for near square</span></div>
       <div class="cs-row"><code>layout: deck</code><span>a stack of cards, the first child in front</span></div>
       <div class="cs-row"><code>gather-children: left</code><span>where the children sit in spare room</span></div>
       <div class="cs-row"><code>shape: none</code><span>on a container, draws no box</span></div>
@@ -1223,12 +1224,12 @@ const PLACEMENT_KEYS = ['gap'];
 const CONTENTS_KEYS = ['widths', 'align'];
 /**
  * What a layout's bracket may hold: `layout: column (…)`, `layout: row (…)`,
- * `layout: venn (heights: …)` and `layout: deck (step: …, step-up: …,
- * step-left: …)`. Which layout takes which is checked once the layout is
- * known. `align` is read only to be refused by name: it now means where along
+ * `layout: grid (columns: …, rows: …)`, `layout: venn (heights: …)` and
+ * `layout: deck (step: …, step-up: …, step-left: …)`. Which layout takes which
+ * is checked once the layout is known. `align` is read only to be refused by name: it now means where along
  * a side, and lining the children up is `align-children`.
  */
-const LAYOUT_KEYS = ['gap', 'widths', 'align-children', 'align', 'centers', 'heights', 'step', 'step-up', 'step-left'];
+const LAYOUT_KEYS = ['gap', 'widths', 'align-children', 'align', 'centers', 'columns', 'rows', 'heights', 'step', 'step-up', 'step-left'];
 /**
  * Where `gather-children:` puts a container's children in its spare room: a
  * side, a corner, or the middle.
@@ -1244,9 +1245,10 @@ const CONTENT_WIDTHS = ['natural', 'match', 'fill'];
 /**
  * How `align-children:` lines laid-out children up with each other: in a
  * column their left edges, middles or right edges; in a row their tops,
- * middles or bottoms.
+ * middles or bottoms; in a grid either, or both as a corner, each child
+ * within its cell.
  */
-const CHILD_ALIGNMENTS = { column: ['left', 'center', 'right'], row: ['top', 'center', 'bottom'] };
+const CHILD_ALIGNMENTS = { column: ['left', 'center', 'right'], row: ['top', 'center', 'bottom'], grid: GATHER_PLACES };
 /** How a placement reads back in the author's own words, for error messages. */
 function describePlacement(placement) {
     const targets = listTargets(placement.targets);
@@ -4852,7 +4854,7 @@ class Placer {
             children.forEach((child, index) => this.laid.set(`${child.name}\n${axis}`, { start: (last - index) * step, size }));
             return this.laid.get(key);
         }
-        if (axis !== main && this.stretches(parent, axis)) {
+        if ((axis !== main || layout.kind === 'grid') && this.stretches(parent, axis)) {
             for (const child of children) {
                 const keys = sizeKeysOn(child, axis);
                 if (keys.length > 0) {
@@ -4860,6 +4862,10 @@ class Placer {
                         `(widths: ${layout.widths}), which sets every child's width — drop one`, child.line);
                 }
             }
+        }
+        if (layout.kind === 'grid') {
+            this.layGrid(parent, layout, children, axis);
+            return this.laid.get(key);
         }
         if (axis === main) {
             let cursor = 0;
@@ -4897,6 +4903,45 @@ class Placer {
             }
         }
         return this.laid.get(key);
+    }
+    /**
+     * A grid's children, on one axis. Given only `rows:`, each child goes under
+     * the last and a full column starts the next; otherwise each goes to the
+     * right of the last and a full row starts the next. Either way a child added
+     * at the end leaves the others in their cells. With no number the grid is as
+     * near square as the count allows, which goes by the count and never by the
+     * children's sizes, so the shape can be told from the source.
+     */
+    layGrid(parent, layout, children, axis) {
+        const { columns, rows, align } = layout.grid;
+        if (columns !== undefined && rows !== undefined && children.length > columns * rows) {
+            throw new SourceError(`"${parent.name}" has layout: grid (columns: ${columns}, rows: ${rows}), which holds ${columns * rows}, and it has ${children.length} children — ` +
+                'raise one, or leave one off to let it grow', parent.line);
+        }
+        const down = rows !== undefined && columns === undefined;
+        const run = down ? rows : (columns ?? Math.ceil(Math.sqrt(children.length)));
+        const track = (index) => ((axis === 'y') === down ? index % run : Math.floor(index / run));
+        const own = children.map((child) => this.ownSize(child, axis));
+        const stretch = this.stretches(parent, axis);
+        const widest = Math.max(...own);
+        // Each column is as wide as its widest child, and each row as tall as its tallest.
+        const tracks = [];
+        own.forEach((size, index) => {
+            tracks[track(index)] = Math.max(tracks[track(index)] ?? 0, stretch ? widest : size);
+        });
+        const starts = [];
+        let cursor = 0;
+        for (const size of tracks) {
+            starts.push(cursor);
+            cursor += size + layout.gap;
+        }
+        children.forEach((child, index) => {
+            const at = track(index);
+            const size = stretch ? widest : own[index];
+            const spare = tracks[at] - size;
+            const start = starts[at] + (align[axis] === 'start' ? 0 : align[axis] === 'end' ? spare : spare / 2);
+            this.laid.set(`${child.name}\n${axis}`, stretch ? { start, size } : { start });
+        });
     }
     // --- venn ----------------------------------------------------------------
     /** Which part of a venn a node is: 0 the left set, 1 the overlap, 2 the right set. */
@@ -15448,7 +15493,7 @@ function readAttr(tokens, at, attrs, line, subject) {
         // `centers: 5 apart` reads its last word as part of the value.
         const value = tokens[at + 1];
         if (!value || value.quoted || isAttrKey(value) || value.text === '(') {
-            throw new SourceError(`${subject}: layout: names an arrangement — column, row, venn or deck`, line);
+            throw new SourceError(`${subject}: layout: names an arrangement — column, row, grid, venn or deck`, line);
         }
         setOnce(attrs, 'layout', value.text, subject, line);
         let next = at + 2;
@@ -20655,8 +20700,8 @@ function layoutOf(node) {
     }
     if (kind === undefined || kind === 'venn')
         return undefined;
-    if (kind !== 'column' && kind !== 'row' && kind !== 'deck') {
-        throw new SourceError(`"${node.name}" has layout: ${kind}, which is not one of column, row, venn, deck`, node.line);
+    if (kind !== 'column' && kind !== 'row' && kind !== 'grid' && kind !== 'deck') {
+        throw new SourceError(`"${node.name}" has layout: ${kind}, which is not one of column, row, grid, venn, deck`, node.line);
     }
     const bracket = bracketOf('layout', node.appearance);
     if (kind === 'deck') {
@@ -20688,11 +20733,21 @@ function layoutOf(node) {
     }
     if (bracket['heights'] !== undefined) {
         throw new SourceError(`"${node.name}" has layout: ${kind} (heights: ${bracket['heights']}), and heights: belongs to layout: venn — ` +
-            'a column or row sizes its children with widths:', node.line);
+            `a ${kind} sizes its children with widths:`, node.line);
     }
     const widths = bracket['widths'] ?? 'natural';
     if (!CONTENT_WIDTHS.includes(widths)) {
         throw new SourceError(`"${node.name}" has layout: (widths: ${widths}), which is not one of ${CONTENT_WIDTHS.join(', ')}`, node.line);
+    }
+    if (kind !== 'grid') {
+        for (const key of ['columns', 'rows']) {
+            if (bracket[key] === undefined)
+                continue;
+            throw new SourceError(`"${node.name}" has layout: ${kind} (${key}: ${bracket[key]}), and ${key}: belongs to layout: grid — write layout: grid (${key}: ${bracket[key]})`, node.line);
+        }
+    }
+    if (widths === 'fill' && kind === 'grid') {
+        throw new SourceError(`"${node.name}" has layout: grid (widths: fill), and boxes side by side can't all be the full width — use widths: match`, node.line);
     }
     if (widths === 'fill' && kind === 'row') {
         throw new SourceError(`"${node.name}" has layout: row (widths: fill), and children side by side can't all be the full width — use widths: match`, node.line);
@@ -20709,6 +20764,8 @@ function layoutOf(node) {
     if (!words.includes(alignWord)) {
         throw new SourceError(`"${node.name}" has layout: ${kind} (align-children: ${alignWord}), and a ${kind} lines its children up by ${words.join(', ')}`, node.line);
     }
+    if (kind === 'grid')
+        return gridOf(node, bracket, widths, alignWord);
     const align = alignWord === words[0] ? 'start' : alignWord === words[2] ? 'end' : 'center';
     const centers = bracket['centers'];
     if (centers !== undefined && bracket['gap'] !== undefined) {
@@ -20719,6 +20776,38 @@ function layoutOf(node) {
     }
     const gap = bracket['gap'] === undefined ? PAD : gapPixels(bracket['gap'], `"${node.name}" layout: (gap: …)`, node.line);
     return { kind, gap, widths, align };
+}
+/** The rest of `layout: grid (columns: 3, rows: 2)`, once what it shares with a column and a row is checked. */
+function gridOf(node, bracket, widths, alignWord) {
+    if (bracket['centers'] !== undefined) {
+        throw new SourceError(`"${node.name}" has layout: grid (centers: ${bracket['centers']}), and centers: belongs to a column or a row — a grid spaces its children with gap:`, node.line);
+    }
+    const count = (key) => {
+        const written = bracket[key];
+        if (written === undefined)
+            return undefined;
+        if (!/^[1-9]\d*$/.test(written)) {
+            throw new SourceError(`"${node.name}" has layout: grid (${key}: ${written}), and ${key}: takes a whole number, 1 or more, such as ${key}: 3`, node.line);
+        }
+        return Number(written);
+    };
+    const columns = count('columns');
+    const rows = count('rows');
+    const parts = alignWord.split('-');
+    return {
+        kind: 'grid',
+        gap: bracket['gap'] === undefined ? PAD : gapPixels(bracket['gap'], `"${node.name}" layout: (gap: …)`, node.line),
+        widths,
+        align: 'center',
+        grid: {
+            ...(columns !== undefined ? { columns } : {}),
+            ...(rows !== undefined ? { rows } : {}),
+            align: {
+                x: parts.includes('left') ? 'start' : parts.includes('right') ? 'end' : 'center',
+                y: parts.includes('top') ? 'start' : parts.includes('bottom') ? 'end' : 'center',
+            },
+        },
+    };
 }
 /**
  * `layout: venn (heights: equal)`, read and checked: two sets and the overlap
@@ -28941,6 +29030,7 @@ const CHEATSHEET = `
       <div class="cs-row"><code>node server.docker "Docker"</code><span>a dotted name is a child; declare the parent first</span></div>
       <div class="cs-row"><code>node server  layout: column</code><span>children top to bottom, in written order; or row</span></div>
       <div class="cs-row"><code>layout: column (gap: tight, widths: match, align-children: left)</code><span>how the children line up</span></div>
+      <div class="cs-row"><code>layout: grid (columns: 3)</code><span>rows of three; or rows: 3, or neither for near square</span></div>
       <div class="cs-row"><code>layout: deck</code><span>a stack of cards, the first child in front</span></div>
       <div class="cs-row"><code>gather-children: left</code><span>where the children sit in spare room</span></div>
       <div class="cs-row"><code>shape: none</code><span>on a container, draws no box</span></div>

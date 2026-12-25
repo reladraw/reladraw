@@ -490,6 +490,7 @@ const CHEATSHEET = `
       <div class="cs-row"><code>node server.docker "Docker"</code><span>a dotted name is a child; declare the parent first</span></div>
       <div class="cs-row"><code>node server  layout: column</code><span>children top to bottom, in written order; or row</span></div>
       <div class="cs-row"><code>layout: column (gap: tight, widths: match, align-children: left)</code><span>how the children line up</span></div>
+      <div class="cs-row"><code>layout: grid (columns: 3)</code><span>rows of three; or rows: 3, or neither for near square</span></div>
       <div class="cs-row"><code>layout: deck</code><span>a stack of cards, the first child in front</span></div>
       <div class="cs-row"><code>gather-children: left</code><span>where the children sit in spare room</span></div>
       <div class="cs-row"><code>shape: none</code><span>on a container, draws no box</span></div>

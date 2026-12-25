@@ -391,12 +391,12 @@ export const CONTENTS_KEYS = ['widths', 'align'] as const;
 
 /**
  * What a layout's bracket may hold: `layout: column (…)`, `layout: row (…)`,
- * `layout: venn (heights: …)` and `layout: deck (step: …, step-up: …,
- * step-left: …)`. Which layout takes which is checked once the layout is
- * known. `align` is read only to be refused by name: it now means where along
+ * `layout: grid (columns: …, rows: …)`, `layout: venn (heights: …)` and
+ * `layout: deck (step: …, step-up: …, step-left: …)`. Which layout takes which
+ * is checked once the layout is known. `align` is read only to be refused by name: it now means where along
  * a side, and lining the children up is `align-children`.
  */
-export const LAYOUT_KEYS = ['gap', 'widths', 'align-children', 'align', 'centers', 'heights', 'step', 'step-up', 'step-left'] as const;
+export const LAYOUT_KEYS = ['gap', 'widths', 'align-children', 'align', 'centers', 'columns', 'rows', 'heights', 'step', 'step-up', 'step-left'] as const;
 
 /**
  * Where `gather-children:` puts a container's children in its spare room: a
@@ -415,9 +415,10 @@ export const CONTENT_WIDTHS = ['natural', 'match', 'fill'] as const;
 /**
  * How `align-children:` lines laid-out children up with each other: in a
  * column their left edges, middles or right edges; in a row their tops,
- * middles or bottoms.
+ * middles or bottoms; in a grid either, or both as a corner, each child
+ * within its cell.
  */
-export const CHILD_ALIGNMENTS = { column: ['left', 'center', 'right'], row: ['top', 'center', 'bottom'] } as const;
+export const CHILD_ALIGNMENTS = { column: ['left', 'center', 'right'], row: ['top', 'center', 'bottom'], grid: GATHER_PLACES } as const;
 
 /** How a placement reads back in the author's own words, for error messages. */
 export function describePlacement(placement: Placement): string {

@@ -131,7 +131,7 @@ node lab.pc   "PC"
 node lab.nas  "NAS"  right of lab.pc (gap: tight)
 ```
 
-`layout: column` or `layout: row` puts the children in written order; its bracket takes `gap:`, `widths: match`, and `align-children: left | center | right`. Without a layout, exactly one child is unplaced and the rest are placed against it. `shape: none` on a container draws no box, which makes a group you can place things against as one shape.
+`layout: column` or `layout: row` puts the children in written order; its bracket takes `gap:`, `widths: match`, and `align-children: left | center | right`. `layout: grid (columns: 3)` puts them in rows of three, for a pile that would make too long a column; `(rows: 3)` fills down instead, and with neither the grid is near square. Without a layout, exactly one child is unplaced and the rest are placed against it. `shape: none` on a container draws no box, which makes a group you can place things against as one shape.
 
 A title goes `(inside top)` by default, centered along it; `(inside top, align: left)` puts it at the top left, and `(on top)` or `(outside top)` sit it on or above the border.
 
